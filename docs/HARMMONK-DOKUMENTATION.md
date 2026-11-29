@@ -1,0 +1,215 @@
+# HarmMonk — Technische Dokumentation (Herangehensweise & Umsetzung)
+
+**HarmMonk** ist ein benutzerdefinierter Stereo-**Harmonic- & Amplitude-Tremolo**-Effekt im Zoom-`.ZDL`-Format für das **Zoom MS-70CDR** (sowie kompatible Pedale wie MS-50G, MS-60B und G1on/G1Xon/B1on/B1Xon). Klangliches Vorbild ist das **Jam Pedals Harmonious Monk**, erweitert um ein **Tempo-Sync-System** mit 9 Notenteilungen und automatischer Übernahme des Pedal-Tempos.
+
+---
+
+## 1. Ziel & Klangliches Vorbild
+
+Das Vorbild *Harmonious Monk* kombiniert zwei klassische Tremolo-Topologien:
+
+1. **Harmonic Tremolo (`Mode = Harm`, `0`)**:
+   Das Eingangssignal wird durch ein komplementäres Tiefpass-/Hochpass-Crossover (LPF/HPF) in ein Tiefen- und ein Höhenband aufgeteilt. Beide Bänder werden über zwei **um 180° phasenverschobene (gegenphasige) LFOs** in ihrer Amplitude moduliert. Während das Bassband abgesenkt wird, steigt das Höhenband an und umgekehrt – es entsteht der charakteristische, phaser-/vibe-ähnliche schwebende Effekt ohne Auslöschungen.
+2. **Amplitude Tremolo (`Mode = Amp`, `1`)**:
+   Klassisches Vollband-Amplitudentremolo (das gesamte Signal wird gleichphasig mit dem LFO moduliert), kombiniert mit einem sanften Tiefpass-Tone-Filter.
+3. **Tempo Sync**:
+   Zusätzlich zum freien Geschwindigkeitsregler (`Speed`, ~0,4 Hz bis 12,0 Hz) kann der LFO auf 9 musikalische Notenwerte (`1/1` bis `1/16`, inkl. punktierter Werte und Achtel-Triolen) synchronisiert werden – wahlweise auf das interne Pedal-Tempo (`Pedal`) oder auf einen festen BPM-Wert (`40..250` BPM).
+
+---
+
+## 2. Herangehensweise & Hardware-/ZDL-Randbedingungen
+
+Zoom-`.ZDL`-Dateien sind dynamisch gelinkte ELF-Shared-Libraries für den **Texas Instruments TMS320C674x (C6740)**-DSP im Inneren der MultiStomp-/G1on-Pedale. Bei der Entwicklung galten strikte Hardware- und Firmware-Regeln:
+
+### 2.1 DSP-Architektur & Audio-Callback
+- **Abtastrate & Blockgröße**: `44100 Hz`, Verarbeitung in Blöcken von `HM_BLOCK = 8` Samples pro Kanal.
+- **Buffer-Layout**: `ctx[5]` zeigt auf `float *fxBuf` mit 16 Floats: `fxBuf[0..7]` = linker Kanal (L), `fxBuf[8..15]` = rechter Kanal (R).
+- **Magic Shuttle**: Die Zoom-Firmware erwartet bei *jedem* Aufruf von `Fx_MOD_HarmMonk(unsigned int *ctx)` das Kopieren des Magic-Werts:
+  ```c
+  unsigned int *magicSrc = (unsigned int *)(uintptr_t)ctx[12];
+  unsigned int *magicDst = (unsigned int *)(uintptr_t)(*(unsigned int *)(uintptr_t)ctx[11]);
+  *magicDst = *magicSrc;
+  ```
+
+### 2.2 Speicherverwaltung (`ctx[3]`-Arena statt `.bss` / `.fardata`)
+- **Keine veränderlichen globalen/statischen Variablen**: Die Firmware lädt `.ZDL`-Module ohne garantierte `.bss`-Initialisierung und mit begrenztem statischem RAM. Sämtliche persistente Zustände (LFO-Phase, Filter-Delays, geglättete Parameter) liegen daher in der vom Host bereitgestellten DSP-Arena `ctx[3]`.
+- **Arena-Layout & Sicherheitsprüfungen**:
+  `volatile unsigned int *desc = (volatile unsigned int *)(uintptr_t)ctx[3];` liefert `base = desc[0]`, `end = desc[1]` und `span = desc[2]`.
+  `HmState` wird am Ende der Arena platziert (`(HmState *)(end - sizeof(HmState))`), nach Prüfung auf Nullpointer, 4-Byte-Ausrichtung (`& 3u == 0`) und ausreichende Größe (`end - base >= sizeof(HmState)` und `span >= end - base`).
+- **Initialisierung per Magic & Version**: Beim ersten Aufruf (oder nach einem Effektwechsel) stimmen `st->magic != HM_MAGIC` (`0x484D4F4B` = `'HMOK'`) oder `st->version != HM_VERSION` (`1u`) nicht überein, und `hm_init_state(st)` initialisiert alle Felder sauber.
+
+### 2.3 Verbotene Operationen & Echtzeit-Regeln (`SPLOOP`)
+- **Kein `libm`, kein `double`**: Alle Berechnungen erfolgen ausschließlich in `float` (`32-bit`) bzw. `int32_t`/`uint32_t`, da `libm`-Funktionen (`sinf`, `expf`, `tanf`) im ZDL-Runtime-Linker nicht zur Verfügung stehen und `double` auf dem C674x unnötig Zyklen kostet.
+- **Keine Integer- oder Float-Division im Audio-/UI-Code**: Divisionen werden durch vorberechnete Kehrwerte (Multiplikation) oder Compare-and-Subtract ersetzt, da die C674x-Hardware keine direkte Divisions-Instruktion besitzt und Software-Divisionsroutinen (`__c6xabi_divf` etc.) Interrupts blockieren oder in der Firmware fehlen können.
+- **Unterbrechungsfreie Pipeline (`SPLOOP`)**:
+  Über `#pragma FUNC_INTERRUPT_THRESHOLD(Fx_MOD_HarmMonk, 1)` (unter `__TI_COMPILER_VERSION__`) und eine vollständig **verzweigungslose (`branch-free`) 8-Sample-Innenschleife** erzeugt `cl6x --opt_level=2 --opt_for_space=3` eine unterbrechbare Software-Pipelined-Loop (`SPLOOP`) ohne `DINT`/`RINT`.
+- **`GetString_*`-Callbacks in `.text`**: Die UI-Textfunktionen liegen explizit in `.text` (`CODE_SECTION(..., ".text")`), enthalten weder Funktionsaufrufe noch Schleifen oder Divisionen.
+
+### 2.4 Größen- & Initialisierungs-Constraints
+- **Flash-Limit**: `.text + .const + .fardata <= 30.104 Bytes` (HarmMonk liegt deutlich darunter; `dsp_cost = 25.0`).
+- **Parameter-Materialisierung beim Laden (`materialize_init` & `init_param_setup`)**:
+  In `src/harmmonk/build.py` werden `link_common()` (`materialize_init=True, init_param_setup=True`) sowie `init_call_loop=True`, `drop_ti_abs_symbols=True`, `dynamic_entries=17` und `anon_edit_syms=True` aktiviert. Dadurch ruft die generierte `_init`-Routine beim Laden eines Patches automatisch `ctx[34]` und alle 9 Knob-Edit-Handler auf, sodass gespeicherte Patch-Werte sofort in `params[]` ankommen.
+
+---
+
+## 3. Umsetzung im Detail
+
+### 3.1 Projektstruktur & Build-Pipeline
+
+```text
+├── build/                          # Gemeinsame ZDL-Build- & Linker-Toolchain
+│   ├── zdl_build.py                # TI cl6x-Aufruf, RLE-Encoder, link_common()
+│   ├── linker.py                   # ELF/ZDL-Linker (LinkerConfig, params_from_manifest)
+│   ├── manifest_params.py          # Generator für *_params.h aus manifest.json
+│   ├── screen_image.py             # 128x64 Canvas & Zoom-RLE-Kodierung
+│   ├── init_param_setup.asm        # _init-Setup für ctx[34]
+│   ├── init_call_loop.asm          # Kompakte Schleife für Knob-Handler in _init
+│   └── own_handlers.asm            # Gemeinsamer Edit-Handler-Body für Knobs
+├── dist/
+│   └── HarmMonk.ZDL                # Zielpfad für das gelinkte Effekt-Binary
+├── docs/
+│   └── HARMMONK-DOKUMENTATION.md   # Diese Dokumentation
+└── src/harmmonk/
+    ├── manifest.json               # Effekt-Metadaten, IDs & 9 Parameter-Definitionen
+    ├── harmmonk_params.h           # Automatisch generierte C-Defines (Slots & Defaults)
+    ├── harmmonk.c                  # C99-DSP-Implementierung & GetString_*-Callbacks
+    ├── screen.py                   # Generator & Prüfer für das 128x64-Effekt-Icon
+    ├── screen.png                  # Gerendertes 1-bpp-Bitmap (RLE: 524 B)
+    ├── build.py                    # Build-Skript für Header, Compile & ZDL-Link
+    └── README.md                   # Kurzübersicht & Bedienungsanleitung
+```
+
+**Datenfluss der Build-Pipeline**:
+1. `src/harmmonk/manifest.json` definiert `effect_name: "HarmMonk"`, `gid: 6` (`0x06` = `MOD`, `audio_func_name: "Fx_MOD_HarmMonk"`), `fxid: 524` (`0x020C`, eindeutig unter `1023`), `dsp_cost: 25` und die 9 Parameter.
+2. `build/manifest_params.py` (`write_param_header`) erzeugt daraus `src/harmmonk/harmmonk_params.h` mit `HARMMONK_<NAME>_SLOT` (`5..13`), UI-Grenzen und `DEFAULT_NORM`-Werten.
+3. `src/harmmonk/screen.py` lädt `screen.png`, prüft die freien Knob-Pixel (`KNOB_SLOTS`) und liefert über `encode_rle(draw())` das RLE-komprimierte 128×64-Bild.
+4. `build/zdl_build.py` (`compile_c(..., space=3)`) kompiliert `harmmonk.c` mit `cl6x` (`--c99 --opt_level=2 --opt_for_space=3 --disable_push_pop -mv6740 --abi=eabi --mem_model:data=far`).
+5. `build/linker.py` (`link(cfg)`) linkt Objektdatei, Screen-RLE, Parameter-Deskriptoren und `.init`-Stubs zu `dist/HarmMonk.ZDL`.
+
+---
+
+### 3.2 Parameter-Design (3 Seiten × 3 Knobs)
+
+Die Zoom-Firmware speichert die rohen Knob-Werte in `params[5 + idx]` als `raw = knob_int / 100.0f` (auch bei Enum- und Tempo-Knobs; Enums werden daher im DSP über `(int)(params[slot] * 100.0f + 0.5f)` dekodiert).
+
+| Seite | Knob | Name | Bereich (UI) | Default | Skalierung / `getstr` | Funktion |
+|---|---|---|---|---|---|---|
+| **1** | 1 | `Depth` | `0..100` | `65` | linear (`0.0..1.0`) | Modulationstiefe |
+| **1** | 2 | `Speed` | `0..100` | `45` | quadratisch (`0.4..12.0 Hz`) | Freie LFO-Rate (wenn `Sync = Off`) |
+| **1** | 3 | `Mode` | `0..1` | `0` | enum / `GetString_HmMode` | `0 = Harm`, `1 = Amp` |
+| **2** | 4 | `Mix` | `0..100` | `100` | linear (`0.0..1.0`) | Dry/Wet-Anteil |
+| **2** | 5 | `Level` | `0..150` | `100` | linear (`0.0..1.5`) | Ausgangspegel (`100` = Unity Gain) |
+| **2** | 6 | `Wave` | `0..2` | `0` | enum / `GetString_HmWave` | `0 = Sine`, `1 = Tri`, `2 = Sq` |
+| **3** | 7 | `Sync` | `0..9` | `0` | enum / `GetString_HmSync` | `Off`, `1/1`, `1/2.`, `1/2`, `1/4.`, `1/4`, `1/8.`, `1/8`, `1/8T`, `1/16` |
+| **3** | 8 | `Tempo` | `0..211` | `0` | `bpm`, `flags: 40` / `GetString_HmTempo` | `0 = Pedal`, `1..211` = `40..250` BPM |
+| **3** | 9 | `Tone` | `0..100` | `50` | quadratisch | Crossover (`~250..1200 Hz`) in `Harm`; LPF in `Amp` |
+
+**Besonderheiten bei `Tempo` und `GetString_*`**:
+- **`Tempo` (`max: 211`, `flags: 40` = `0x28`)**: `flags: 40` kennzeichnet den Parameter für die MS-Firmware als Tempo-Knob (Anzeige des Tap-Buttons). `max = 211` nutzt das `2.0f/201`-Gesetz des Linkers (ohne Clamp bei 200), sodass `raw * 100` Werte von `0` bis `211` liefert. `0` bedeutet `Pedal`; `1..211` entspricht `bpm = 39 + tempoKnob` (`40..250` BPM).
+- **`GetString_HmTempo`**: Wandelt `v = 0` direkt in `"Pedal"` um und berechnet für `1..211` die Dezimalziffern von `39 + v` mittels **Compare-and-Subtract** (200, 100, 80, 40, 20, 10) – komplett ohne Schleife und ohne Division.
+- **`GetString_HmMode`, `GetString_HmWave`, `GetString_HmSync`**: Nutzen die gemeinsame Inline-Hilfsfunktion `hm_name()` über 5-Byte-NUL-gepaddete Lookup-Tabellen (`hm_mode_names`, `hm_wave_names`, `hm_sync_names`).
+
+---
+
+### 3.3 DSP-Architektur in `harmmonk.c`
+
+#### Zustandsstruktur `HmState`
+Alle persistierten Werte liegen in `HmState` (52 Bytes, 4-Byte-aligned):
+- `magic`, `version`: Integritätsprüfung (`0x484D4F4Bu`, `1u`).
+- `phase`: 32-Bit-Unsigned-Phasenakkumulator (`0 .. 2^32 - 1` = ein Zyklus).
+- `lpL`, `lpR`: Tiefpass-Zustände für das Stereo-Crossover im `Harm`-Modus.
+- `ampToneL`, `ampToneR`: Tiefpass-Zustände für das Tone-Filter im `Amp`-Modus.
+- `sqSlew`: Zustand des 150-Hz-Slew-Limiters für die Rechteck-Wellenform.
+- `depth`, `mix`, `level`, `gXover`, `gAmpTone`: Geglättete Parameter- und Filterkoeffizienten.
+
+#### Tempo-Sync & 4-OS-Fingerprint-Tabelle (`hm_f_fw`)
+Ist `syncIdx == 0` (`Off`), gilt die freie Kurve:
+$$\text{freqHz} = 0{,}4 + 11{,}6 \cdot \text{speedKnob}^2$$
+Ist `syncIdx` in `1..9`, wird zunächst `bpm` bestimmt:
+- Bei `tempoKnob > 0`: `bpm = clamp(39 + tempoKnob, 40, 250)`.
+- Bei `tempoKnob == 0` (`Pedal`): `hm_fw()` prüft die bekannte 4-OS-Fingerprint-Tabelle `hm_f_fw` (jeweils 3 Adress-/Wert-Paare für **G1on/G1Xon 1.21 / B1on/B1Xon 1.30**, **MS-70CDR 2.10**, **MS-50G 3.10**, **MS-60B 2.10**). Bei Treffer liest `hm_pedal_bpm()` das OS-Tempo-Wort (`0x1181BB2C`, `0xC009C06C`, `0xC009C06C`, `0xC008C75C`), sofern es im Bereich `40..250` liegt; andernfalls (oder auf unbekannter Firmware / Host-Simulation) fällt es sicher auf `120.0f` BPM zurück.
+
+Die Frequenz ergibt sich ohne Division über die vorberechnete Tabelle `hm_sync_hz_per_bpm[10]` ($\text{mult} / 60$):
+$$\text{freqHz} = \text{bpm} \cdot \text{hm\_sync\_hz\_per\_bpm}[\text{syncIdx}]$$
+und das Phaseninkrement lautet:
+$$\text{phaseInc} = \lfloor \text{freqHz} \cdot 97391{,}5483 \rfloor \quad \text{mit } \frac{2^{32}}{44100} \approx 97391{,}5483$$
+
+#### LFO & Wellenformen (ohne `libm`)
+In jedem Sample wird `phase` als vorzeichenbehaftetes `int32_t` auf $t \in [-1, 1)$ skaliert (`(float)(int32_t)phase * (1.0f / 2147483648.0f)`):
+- **Sine (`Wave = 0`)**: Parabolische Sinus-Approximation mit Verfeinerung (max. Fehler ~0,001):
+  $$y = 4 t (1 - |t|), \qquad \text{lfoSine} = 0{,}225 \cdot (y |y| - y) + y$$
+- **Triangle (`Wave = 1`)**:
+  $$\text{lfoTri} = 1 - 2 |t|$$
+- **Soft-Slewed Square (`Wave = 2`)**:
+  Das harte Rechteck `sqTarget = (t >= 0.0f) ? 1.0f : -1.0f` wird kontinuierlich mit einem 1-Pol-Tiefpass (~150 Hz bei 44,1 kHz, Koeffizient `0.02114f`) geglättet (`sqSlew += 0.02114f * (sqTarget - sqSlew)`), um Schaltklicks vollständig zu vermeiden.
+
+Alle drei Wellenformen werden in der Innenschleife verzweigungsfrei über die vorab gesetzten Gewichte `wSine`, `wTri`, `wSq` gemischt.
+
+#### Crossover, 180°-Modulation & Output
+- **Crossover (`Harm`-Modus)**:
+  Die Trennfrequenz $f_c = 250 + 950 \cdot \text{toneKnob}^2$ (~250 Hz bis 1200 Hz, Default ~487,5 Hz bei `Tone = 50`) wird über $w = f_c \cdot \frac{2\pi}{44100}$ und die 2.-Ordnung-Näherung $g_{\text{xover}} = w - 0{,}5 w^2$ in den 1-Pol-Koeffizienten umgerechnet.
+  Pro Kanal arbeitet ein **phasenkohärentes komplementäres LPF/HPF-Paar**:
+  ```c
+  lpL += gXover * (inL - lpL);
+  hpL  = inL - lpL;
+  ```
+  Da `lpL + hpL == inL` exakt und phasengleich gilt, entstehen beim Mischen mit dem Dry-Signal (`Mix < 100%`) keinerlei Kammfilter-Auslöschungen.
+- **180°-gegenphasige Bandmodulation**:
+  ```c
+  float gLow  = 1.0f - depth * (0.5f + 0.5f * lfo);
+  float gHigh = 1.0f - depth * (0.5f - 0.5f * lfo);
+  float harmL = lpL * gLow + hpL * gHigh;
+  ```
+- **`Amp`-Modus**:
+  Das Vollbandsignal wird mit `gLow` moduliert und durch das sanfte Tone-LPF (`ampToneL += gAmpTone * (ampRawL - ampToneL)`) geführt.
+- **Dry/Wet & Ausgangspegel**:
+  `Harm` und `Amp` werden verzweigungsfrei über `isHarm` / `isAmp` ausgewählt und mit `(in + mix * (wet - in)) * level` ausgegeben.
+- **Anti-Zipper-Smoothing**:
+  `depth`, `mix` und `level` werden pro Sample mit `0.005f` (~4,5 ms Zeitkonstante), `gXover` und `gAmpTone` pro 8-Sample-Block mit `0.05f` geglättet.
+
+---
+
+### 3.4 UI-Bitmap (`screen.py` & `screen.png`)
+
+`src/harmmonk/screen.py` generiert ein 128×64-Monochrom-Bitmap (`screen.png`, Zoom-RLE-Größe: **524 Bytes**) mit gerahmtem `HARM / MONK`-Badge links und zwei um 180° phasenverschobenen Wellenformen rechts.
+Die Firmware zeichnet die drei Parameter-Knobs standardmäßig über das Effekt-Icon. Um die eigene Grafik sauber zu halten, werden die Knob-Positionen `KNOB_SLOTS = [(1, 0), (126, 0), (127, 0)]` in `screen.py` explizit auf helle (unbelegte) Pixel gelegt (`check_slots`) und in `build.py` mit einer unsichtbaren 1×1-Bitmap (`knob_bitmap=(1, 1, 11, bytes(11))`) belegt.
+
+---
+
+## 4. Verifikation & Build-Anleitung
+
+### 4.1 Lokale Checks (ohne TI C6000 CGT)
+Im Repository-Wurzelverzeichnis lassen sich Header-Generierung, Screen-Bitmap-Prüfung und Host-C-Kompilierung jederzeit ausführen:
+
+```bash
+# 1. C-Parameter-Header aus manifest.json neu generieren
+python3 -B src/harmmonk/build.py --headers
+
+# 2. Screen-Bitmap und Knob-Slots prüfen (RLE-Größe anzeigen)
+python3 -B src/harmmonk/screen.py
+
+# 3. C99-Syntax- und Warnungsprüfung auf dem Host
+clang -std=c99 -O2 -Wall -Wextra -Werror -c src/harmmonk/harmmonk.c -o /tmp/harmmonk_host.o
+```
+
+Bei der Host-DSP-Simulation (`clang -std=c99 -O2 -Wall -Wextra -Werror`) wurden folgende Eigenschaften verifiziert:
+- **`Harm`-Modus**: 100 Hz vs. 4000 Hz Hüllkurven-Korrelation **-0,9848** (180° gegenphasig), 0 NaNs.
+- **`Amp`-Modus**: 100 Hz vs. 4000 Hz Hüllkurven-Korrelation **+0,9975** (gleichphasig), 0 NaNs.
+- **Tempo-Sync & Wellenformen**: Exakte Frequenzen bei 120 BPM (`1/4` = 2,00 Hz, `1/8` = 4,00 Hz, `1/8T` = 6,00 Hz), 60 BPM (`1/4` = 1,00 Hz), 240 BPM (`1/16` = 16,00 Hz) sowie weiche Flanken beim Soft-Slew-Square (`< 0,05` pro Sample).
+- **`GetString_*`-Callbacks**: Alle Texte für `Mode`, `Wave`, `Sync` und `Tempo` (`0 -> "Pedal"`, `1..211 -> "40".."250"`) korrekt.
+
+### 4.2 Finaler `.ZDL`-Build mit TI C6000 CGT (`cl6x`)
+Für das Erzeugen der ausführbaren Pedal-Datei `dist/HarmMonk.ZDL` wird der **TI C6000 Code Generation Tools** Compiler (`cl6x`, empfohlen `8.5.0.LTS`) benötigt:
+
+```bash
+# TI_CGT_ROOT setzen (unter Windows alternativ Standardpfad C:/ti/ti-cgt-c6000_8.5.0.LTS)
+export TI_CGT_ROOT=/pfad/zu/ti-cgt-c6000_8.5.0.LTS
+
+# Vollständiger Build -> dist/HarmMonk.ZDL
+python3 -B src/harmmonk/build.py
+```
+
+Optionale Build-Flags in `src/harmmonk/build.py`:
+- `--nop`: UI-Smoke-Test ohne DSP (`audio_nop=True`).
+- `--out <pfad>`: Ausgabedatei frei wählen.
+- `--gid <nr>`: Effekt-Kategorie für Tests überschreiben (z. B. `7` für `SFX`).

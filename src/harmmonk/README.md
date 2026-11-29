@@ -13,6 +13,10 @@ Harmonic & Amplitude Tremolo for the Zoom MS-70CDR (and G1on / MS-50G / MS-60B),
 | **2 (Mix & Shape)** | **Mix** (`0..100`, def `100`) | **Level** (`0..150`, def `100` = unity) | **Wave** (`Sine` / `Tri` / `Sq`, def `Sine`) |
 | **3 (Tempo & Tone)** | **Sync** (`Off`, `1/1`..`1/16`, def `Off`) | **Tempo** (`Pedal`, `40..250` BPM, def `Pedal`) | **Tone** (`0..100`, def `50`) |
 
+## Dokumentation
+
+- Ausführliche deutsche Dokumentation zu Herangehensweise, Hardware-Constraints und DSP-Umsetzung: [docs/HARMMONK-DOKUMENTATION.md](../../docs/HARMMONK-DOKUMENTATION.md)
+
 ## Build
 
 Requires Python 3 (with Pillow for `screen.png`) and the TI C6000 CGT (`cl6x`, set `TI_CGT_ROOT` or install under `C:/ti/`):
