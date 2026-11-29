@@ -1,0 +1,30 @@
+{
+  "effect_name": "HarmMonk",
+  "dsp_cost": 25,
+  "comment": "Harmonic & Amplitude Tremolo modeled after the Jam Pedals Harmonious Monk, with Tempo Sync. Harmonic mode splits stereo L/R with a complementary LPF/HPF crossover and modulates low and high bands 180 degrees out of phase; Amplitude mode modulates full-band.",
+
+  "audio_func_name": "Fx_MOD_HarmMonk",
+
+  "gid": 6,
+  "gid_comment": "0x06 = MOD (modulation category on MS-70CDR). SONAME prefix ZDL_MOD_, audio function Fx_MOD_HarmMonk.",
+
+  "fxid": 524,
+  "fxid_comment": "0x020C. Unused under 1023 (Floppy is 522, DrumBox is 520). Patches store it: never change after release.",
+
+  "fxid_version": "1.00",
+  "flags_byte": 1,
+
+  "params": [
+    {"name": "Depth", "type": "knob", "max": 100, "default": 65, "scale": "linear", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 0.65, "comment": "Modulation depth (0..100%)."},
+    {"name": "Speed", "type": "knob", "max": 100, "default": 45, "scale": "linear", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 0.45, "comment": "Free LFO rate (~0.4..12.0 Hz) when Sync is Off."},
+    {"name": "Mode", "type": "knob", "max": 1, "default": 0, "scale": "enum", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 0.0, "getstr": "GetString_HmMode", "comment": "0 = Harm (180-deg phase-opposed LPF/HPF), 1 = Amp (full-band tremolo)."},
+    {"name": "Mix", "type": "knob", "max": 100, "default": 100, "scale": "linear", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 1.0, "comment": "Dry/wet blend (0..100%)."},
+    {"name": "Level", "type": "knob", "max": 150, "default": 100, "scale": "linear", "audio_min": 0.0, "audio_max": 1.5, "audio_default": 1.0, "comment": "Output gain (100 = unity, 150 = +3.5 dB)."},
+    {"name": "Wave", "type": "knob", "max": 2, "default": 0, "scale": "enum", "audio_min": 0.0, "audio_max": 2.0, "audio_default": 0.0, "getstr": "GetString_HmWave", "comment": "0 = Sine, 1 = Tri, 2 = Sq (soft-slewed)."},
+    {"name": "Sync", "type": "knob", "max": 9, "default": 0, "scale": "enum", "audio_min": 0.0, "audio_max": 9.0, "audio_default": 0.0, "getstr": "GetString_HmSync", "comment": "0 = Off (uses Speed), 1..9 = 1/1, 1/2., 1/2, 1/4., 1/4, 1/8., 1/8, 1/8T, 1/16."},
+    {"name": "Tempo", "type": "knob", "max": 211, "default": 0, "scale": "bpm", "audio_min": 40.0, "audio_max": 250.0, "audio_default": 0.0, "flags": 40, "getstr": "GetString_HmTempo", "comment": "0 = Pedal (OS tempo word, fallback 120 BPM); 1..211 = 40..250 BPM (39 + knob). Flags 0x28 = tempo knob."},
+    {"name": "Tone", "type": "knob", "max": 100, "default": 50, "scale": "linear", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 0.5, "comment": "Crossover frequency (~250..1200 Hz, default ~550 Hz) in Harm mode; gentle tilt/LPF in Amp mode."}
+  ],
+
+  "audio_nop": false
+}

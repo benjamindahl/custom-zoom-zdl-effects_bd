@@ -1,0 +1,24 @@
+# HarmMonk
+
+Harmonic & Amplitude Tremolo for the Zoom MS-70CDR (and G1on / MS-50G / MS-60B), modeled after the Jam Pedals Harmonious Monk with Tempo Sync.
+
+- **Category / ID**: `MOD` (`gid = 6`), `fxid = 524` (`0x020C`), `dsp_cost = 25`
+- **Output**: `dist/HarmMonk.ZDL`
+
+## Controls (3 Pages × 3 Knobs)
+
+| Page | Knob 1 | Knob 2 | Knob 3 |
+|------|--------|--------|--------|
+| **1 (Core Monk)** | **Depth** (`0..100`, def `65`) | **Speed** (`0..100`, def `45`, ~0.4–12 Hz) | **Mode** (`Harm` / `Amp`, def `Harm`) |
+| **2 (Mix & Shape)** | **Mix** (`0..100`, def `100`) | **Level** (`0..150`, def `100` = unity) | **Wave** (`Sine` / `Tri` / `Sq`, def `Sine`) |
+| **3 (Tempo & Tone)** | **Sync** (`Off`, `1/1`..`1/16`, def `Off`) | **Tempo** (`Pedal`, `40..250` BPM, def `Pedal`) | **Tone** (`0..100`, def `50`) |
+
+## Build
+
+Requires Python 3 (with Pillow for `screen.png`) and the TI C6000 CGT (`cl6x`, set `TI_CGT_ROOT` or install under `C:/ti/`):
+
+```bash
+python -B src/harmmonk/build.py            # build -> dist/HarmMonk.ZDL
+python -B src/harmmonk/build.py --headers  # regenerate harmmonk_params.h only
+python -B src/harmmonk/screen.py           # check screen.png & RLE size
+```
