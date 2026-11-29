@@ -15,7 +15,7 @@ Harmonic & Amplitude Tremolo for the Zoom MS-70CDR (and G1on / MS-50G / MS-60B),
 
 ## Dokumentation
 
-- Ausführliche deutsche Dokumentation zu Herangehensweise, Hardware-Constraints und DSP-Umsetzung: [docs/HARMMONK-DOKUMENTATION.md](../../docs/HARMMONK-DOKUMENTATION.md)
+- Ausführliche Dokumentation / Technical Documentation: [Deutsch (HARMMONK-DOKUMENTATION.md)](../../docs/HARMMONK-DOKUMENTATION.md) | [English (HARMMONK-DOCUMENTATION.md)](../../docs/HARMMONK-DOCUMENTATION.md)
 
 ## Build
 
