@@ -8,12 +8,12 @@
 
 The *Harmonious Monk* combines two classic tremolo topologies:
 
-1. **Harmonic Tremolo (`Mode = Harm`, `0`)**:
-   The input signal is split by a complementary low-pass/high-pass crossover (LPF/HPF) into a low band and a high band. Both bands are amplitude-modulated by two **180° phase-opposed LFOs**. As the bass band drops in level, the treble band rises and vice versa — creating the signature phasey, vibe-like swirling shimmer without volume dropouts.
+1. **Harmonic Tremolo (`Mode = Harm`, `0`, Default)**:
+   The input signal is split by a complementary 2nd-order Linkwitz-Riley crossover (`LR2`, 12 dB/oct, `200..900 Hz`) into low and high bands modulated by two **180° phase-opposed LFOs**. At higher `Depth` (scaled by `depth^2`), the LFO also sweeps the crossover frequency (`gMod`) and feeds a 2-stage unity-gain all-pass Vibe network (`~250..1600 Hz`) for rich Phaser/Uni-Vibe movement at the extremes.
 2. **Amplitude Tremolo (`Mode = Amp`, `1`)**:
-   Classic full-band amplitude tremolo (the entire signal is modulated in phase with the LFO), paired with a gentle low-pass Tone filter.
+   Classic full-band amplitude tremolo inspired by EA/Diamond optical circuits (asymmetric Sine curve with subtle `+20% * depth` loudness compensation) and a full-range `Tone` control (LPF below 50, transparent at 50, presence shelf above 50).
 3. **Tempo Sync**:
-   In addition to the free-running rate knob (`Speed`, `0.40 Hz` to `9.00 Hz`, capped at 75% of 12 Hz), the LFO can be locked to 9 musical note divisions (`1/1` down to `1/16`, including dotted values and eighth-note triplets) — automatically following the pedal's global tempo (or 120 BPM fallback).
+   With `Speed = 0` (`Sync = Off`), the LFO follows the pedal's global BPM (`1/4` note); `Speed = 1..100` provides a cubic free rate from `0.20 Hz` to `14.00 Hz`. `Sync` locks the LFO to 9 musical note divisions (`1/1` down to `1/16`, including dotted and eighth-note triplet values; `120 BPM` fallback).
 
 ---
 
@@ -34,9 +34,9 @@ Zoom `.ZDL` files are dynamically linked ELF shared libraries targeting the **Te
 ### 2.2 Memory Management (`ctx[3]` Arena Instead of `.bss` / `.fardata`)
 - **No mutable global/static variables**: The firmware loads `.ZDL` modules without guaranteed `.bss` zero-initialization and with tight static RAM limits. All persistent state (LFO phase, filter delays, smoothed parameters) therefore resides in the host-provided DSP arena `ctx[3]`.
 - **Arena layout & safety checks**:
-  `volatile unsigned int *desc = (volatile unsigned int *)(uintptr_t)ctx[3];` provides `base = desc[0]`, `end = desc[1]`, and `span = desc[2]`.
-  `HmState` is placed at the end of the arena (`(HmState *)(end - sizeof(HmState))`), after validating non-null pointers, 4-byte alignment (`& 3u == 0`), and sufficient arena size (`end - base >= sizeof(HmState)` and `span >= end - base`).
-- **Magic & version initialization**: On the first call (or after an effect swap), `st->magic != HM_MAGIC` (`0x484D4F4B` = `'HMOK'`) or `st->version != HM_VERSION` (`1u`) triggers `hm_init_state(st)` to initialize all fields cleanly.
+  `volatile unsigned int *desc = (volatile unsigned int *)(uintptr_t)ctx[3];` provides `base = desc[0]` and `end = desc[1]`.
+  `HmState` is placed at the end of the arena (`(HmState *)(end - sizeof(HmState))`), after validating active bypass (`params[0] >= 0.5f`), non-null pointers, 4-byte alignment (`& 3u == 0`), and sufficient arena size (`end > base + sizeof(HmState)`).
+- **Magic & version initialization**: On the first call (or after an effect swap), `st->magic != HM_MAGIC` (`0x484D4F4B` = `'HMOK'`) or `st->version != HM_VERSION` (`3u`) triggers `hm_init_state(st)` to initialize all fields cleanly.
 
 ### 2.3 Forbidden Operations & Real-Time Rules (`SPLOOP`)
 - **No `libm`, no `double`**: All math uses `float` (`32-bit`) or `int32_t`/`uint32_t` exclusively, because `libm` functions (`sinf`, `expf`, `tanf`) are not available in the ZDL runtime linker and `double` precision wastes cycles on the C674x.
@@ -66,7 +66,7 @@ Zoom `.ZDL` files are dynamically linked ELF shared libraries targeting the **Te
 │   ├── init_call_loop.asm          # Compact loop for knob handlers in _init
 │   └── own_handlers.asm            # Shared edit-handler body for knobs
 ├── dist/
-│   ├── HarmMonk.ZDL                # Linked effect binary (6723 B)
+│   ├── HarmMonk.ZDL                # Linked effect binary (8787 B, v1.05)
 │   └── HarmMonk.png                # Copied 128x64 cover bitmap (489 B)
 ├── docs/
 │   ├── HARMMONK-DOCUMENTATION.md   # English technical documentation (this file)
@@ -96,37 +96,40 @@ Zoom firmware stores raw knob values in `params[5 + idx]` as `raw = knob_int / 1
 
 | Page | Knob | Name | UI Range | Default | Scaling / `getstr` | Function |
 |---|---|---|---|---|---|---|
-| **1** | 1 | `Speed` | `0..100` | `45` | quadratic (`0.40..9.00 Hz`) | Free LFO rate (when `Sync = Off`) |
-| **1** | 2 | `Depth` | `0..100` | `65` | linear (`0.00..0.75`) | Modulation depth (capped at 75%) |
+| **1** | 1 | `Speed` | `0..100` | `45` | `0` = Pedal BPM; `1..100` cubic (`0.20..14.00 Hz`) | Pedal BPM (`1/4`) or free LFO rate (when `Sync = Off`) |
+| **1** | 2 | `Depth` | `0..100` | `65` | linear (`0.00..1.00`) | Modulation depth (`0..100%`) |
 | **1** | 3 | `Mix` | `0..100` | `100` | linear (`0.0..1.0`) | Dry/wet blend |
-| **2** | 4 | `Mode` | `0..1` | `0` | enum / `GetString_HmMode` | `0 = Harm`, `1 = Amp` |
+| **2** | 4 | `Mode` | `0..1` | `0` | enum / `GetString_HmMode` | `0 = Harm` (default), `1 = Amp` |
 | **2** | 5 | `Wave` | `0..2` | `0` | enum / `GetString_HmWave` | `0 = Sine`, `1 = Tri`, `2 = Sq` |
 | **2** | 6 | `Sync` | `0..9` | `0` | enum / `GetString_HmSync` | `Off`, `1/1`, `1/2.`, `1/2`, `1/4.`, `1/4`, `1/8.`, `1/8`, `1/8T`, `1/16` |
-| **3** | 7 | `Level` | `0..150` | `100` | linear (`0.0..1.5`) | Output level (`100` = unity gain) |
-| **3** | 8 | `Tone` | `0..100` | `50` | quadratic | Crossover (`~250..1200 Hz`) in `Harm`; LPF in `Amp` |
+| **3** | 7 | `Level` | `0..150` | `100` | piecewise linear (`0.0..2.0`) | Output level (`100` = unity, `150` = +6 dB) |
+| **3** | 8 | `Tone` | `0..100` | `50` | quadratic / dual | LR2 crossover (`200..900 Hz`) in `Harm`; LPF / shelf in `Amp` |
 
 **`GetString_*` & Combined Speed/Sync details**:
 - **`GetString_HmMode`, `GetString_HmWave`, `GetString_HmSync`**: Share the inline helper `hm_name()` over 5-byte NUL-padded lookup tables (`hm_mode_names`, `hm_wave_names`, `hm_sync_names`) — zero loops and zero division.
-- **Combined Speed/Sync**: The separate `Tempo` knob was removed. When `Sync = Off`, `Speed` controls the free rate without reading firmware memory; when `Sync != Off`, the DSP automatically reads the pedal's global BPM.
+- **Combined Speed/Sync**: The separate `Tempo` knob was removed. When `Sync = Off` and `Speed = 1..100`, `Speed` controls the free rate without reading firmware memory; when `Speed = 0` (`Sync = Off`) or `Sync != Off`, the DSP automatically reads the pedal's global BPM.
 
 ---
 
 ### 3.3 DSP Architecture in `harmmonk.c`
 
 #### State Structure `HmState`
-All persistent state lives in `HmState` (52 bytes, 4-byte aligned):
-- `magic`, `version`: Integrity check (`0x484D4F4Bu`, `1u`).
+All persistent state lives in `HmState` (96 bytes, 4-byte aligned):
+- `magic`, `version`: Integrity check (`0x484D4F4Bu`, `3u`).
 - `phase`: 32-bit unsigned phase accumulator (`0 .. 2^32 - 1` = one cycle).
-- `lpL`, `lpR`: Low-pass filter states for the stereo crossover in `Harm` mode.
-- `ampToneL`, `ampToneR`: Low-pass filter states for the Tone filter in `Amp` mode.
-- `sqSlew`: State of the ~150 Hz slew limiter for the Square waveform.
-- `depth`, `mix`, `level`, `gXover`, `gAmpTone`: Smoothed parameter and filter coefficients.
+- `lp1L`, `lp2L`, `hp1L`, `hp2L`, `lp1R`, `lp2R`, `hp1R`, `hp2R`: Cascaded 1-pole states for the 2nd-order Linkwitz-Riley (`LR2`) crossover in `Harm` mode.
+- `ap1L`, `ap2L`, `ap1R`, `ap2R`: States for the 2-stage 1st-order all-pass Vibe network in `Harm` mode.
+- `ampToneL`, `ampToneR`: Low-pass filter states for the full-range Tone filter in `Amp` mode.
+- `sqSlew`: State of the ~3 ms slew limiter (`0.045f`) for the Square waveform.
+- `depth`, `mix`, `level`, `gXover`, `gAmpTone`, `ampBright`: Smoothed parameter and filter coefficients.
 
 #### Tempo Sync & 4-OS Fingerprint Table (`hm_f_fw`)
-When `syncIdx == 0` (`Off`), the free-running rate follows the 75%-capped quadratic curve (`0.40..9.00 Hz`):
-$$\text{freqHz} = 0.40 + 8.60 \cdot \text{speedKnob}^2$$
-In this mode, `hm_fw()` is **not** called (no firmware memory reads).
-When `syncIdx` is in `1..9`, `bpm = hm_pedal_bpm(hm_fw())`:
+When `syncIdx == 0` (`Off`):
+- At `Speed = 0` (`speedKnob < 0.005f`), the LFO follows the quarter note of the pedal's BPM (`bpm * hm_sync_hz_per_bpm[5]`).
+- At `Speed = 1..100`, with $s = \max(0, (\text{speedKnob} - 0.01) \cdot 1.0101010)$, the free-running rate follows a cubic curve (`0.20..14.00 Hz`, default `Speed = 45` ≈ `1.98 Hz`):
+$$\text{freqHz} = 0.20 + 1.60 \cdot s + 12.20 \cdot s^3$$
+In this case, `hm_fw()` is **not** called (no firmware memory reads).
+When `syncIdx` is in `1..9` (or `Speed = 0`), `bpm = hm_pedal_bpm(hm_fw())`:
 - `hm_fw()` scans the 4-OS fingerprint table `hm_f_fw` (3 address/value pairs each for **G1on/G1Xon 1.21 / B1on/B1Xon 1.30**, **MS-70CDR 2.10**, **MS-50G 3.10**, **MS-60B 2.10**). On match, `hm_pedal_bpm()` reads the OS tempo word (`0x1181BB2C`, `0xC009C06C`, `0xC009C06C`, `0xC008C75C`) if within `40..250`; otherwise (or on unknown firmware / host simulation) it safely falls back to `120.0f` BPM.
 
 LFO frequency is computed without division using the precomputed table `hm_sync_hz_per_bpm[10]` ($\text{mult} / 60$):
@@ -141,31 +144,32 @@ Per sample, `phase` is cast to signed `int32_t` and scaled to $t \in [-1, 1)$ vi
 - **Triangle (`Wave = 1`)**:
   $$\text{lfoTri} = 1 - 2 |t|$$
 - **Soft-Slewed Square (`Wave = 2`)**:
-  The raw square `sqTarget = (t >= 0.0f) ? 1.0f : -1.0f` is continuously smoothed by a 1-pole LPF (~150 Hz at 44.1 kHz, coefficient `0.02114f`) via `sqSlew += 0.02114f * (sqTarget - sqSlew)` to eliminate switching clicks.
+  The raw square `sqTarget = (t >= 0.0f) ? 1.0f : -1.0f` is continuously smoothed by a 1-pole LPF (~3 ms edge slew at 44.1 kHz, coefficient `0.045f`) via `sqSlew += 0.045f * (sqTarget - sqSlew)` to eliminate switching clicks.
 
 All three waveforms are blended branch-free inside the inner loop using the precomputed weights `wSine`, `wTri`, and `wSq`.
 
-#### Crossover, 180° Modulation & Output
-- **Crossover (`Harm` mode)**:
-  The crossover frequency $f_c = 250 + 950 \cdot \text{toneKnob}^2$ (~250 Hz to 1200 Hz, default ~487.5 Hz at `Tone = 50`) is converted via $w = f_c \cdot \frac{2\pi}{44100}$ and the 2nd-order approximation $g_{\text{xover}} = w - 0.5 w^2$.
-  Each channel uses a **phase-coherent complementary LPF/HPF pair**:
+#### Crossover, 180° Modulation, Phaser/Vibe & Output
+- **Crossover & LFO Sweep (`Harm` mode)**:
+  The crossover frequency $f_c = 200 + 700 \cdot \text{toneKnob}^2$ (`200..900 Hz`, default `375 Hz` at `Tone = 50`) is converted via $w = f_c \cdot \frac{2\pi}{44100}$ and $g_{\text{xover}} = w - 0.5 w^2$, and modulated per sample proportional to `vibeAmt = depth * depth`:
   ```c
-  lpL += gXover * (inL - lpL);
-  hpL  = inL - lpL;
+  float vibeAmt = depth * depth;
+  float gMod = gXover * (1.0f + 0.55f * vibeAmt * lfo);
   ```
-  Because `lpL + hpL == inL` holds identically in phase, blending with the dry signal (`Mix < 100%`) never introduces comb-filtering cancellation.
-- **180° phase-opposed band modulation**:
+  Each channel uses a **complementary 2nd-order Linkwitz-Riley (`LR2`, 12 dB/oct) crossover** built from two cascaded 1-pole stages (`lp1/lp2` and `hp1/hp2`; inverted `h2` sums flat).
+- **180° phase-opposed modulation & All-Pass Vibe network (`Harm` mode)**:
   ```c
-  float gLow  = 1.0f - depth * (0.5f + 0.5f * lfo);
-  float gHigh = 1.0f - depth * (0.5f - 0.5f * lfo);
-  float harmL = lpL * gLow + hpL * gHigh;
+  float uBase  = 0.5f + 0.5f * lfo;
+  float gLowH  = (1.0f - depth) + depth * uBase;
+  float gHighH = (1.0f - depth) + depth * (1.0f - uBase);
+  float harmL  = lp2L * gLowH - h2L * gHighH;
   ```
-- **`Amp` mode**:
-  The full-band signal is modulated by `gLow` and passed through the gentle Tone LPF (`ampToneL += gAmpTone * (ampRawL - ampToneL)`).
+  `harmL`/`harmR` then pass through a **2-stage unity-gain 1st-order all-pass Vibe network** ($H(z) = (-a + z^{-1})/(1 - a z^{-1})$ with $a = 1 - (0.035 + 0.170 \cdot \text{uBase})$, sweeping `~250..1600 Hz`), blended via `vibeMix = 0.45f * vibeAmt` (`harm += vibeMix * (y2 - harm)`). Moderate `Depth` stays warm and classic, while high `Depth` delivers a pronounced Phaser/Uni-Vibe sweep without clipping.
+- **`Amp` mode (EA / Diamond Optical)**:
+  On `Sine`, `uSine = uBase * (0.55f + 0.45f * uBase)` shapes an asymmetric optical curve with subtle loudness compensation (`gAmp = ((1.0f - depth) + depth * uAmp) * (1.0f + 0.20f * depth)`). `Tone` acts as a warm LPF below 50 (`0.30 + 1.40 * toneKnob`), transparent at 50, and a gentle presence shelf above 50 (`0.70 * (toneKnob - 0.5)`).
 - **Dry/Wet & Output Level**:
   `Harm` and `Amp` are selected branch-free via `isHarm` / `isAmp` and mixed as `(in + mix * (wet - in)) * level`.
 - **Anti-zipper smoothing**:
-  `depth`, `mix`, and `level` are smoothed per sample with `0.005f` (~4.5 ms time constant), while `gXover` and `gAmpTone` are smoothed per 8-sample block with `0.05f`.
+  `depth`, `mix`, and `level` are smoothed per sample with `0.005f` (~4.5 ms time constant), while `gXover`, `gAmpTone`, and `ampBright` are smoothed per 8-sample block with `0.05f`.
 
 ---
 
@@ -206,13 +210,14 @@ Building `dist/HarmMonk.ZDL` and `dist/HarmMonk.png` requires the **TI C6000 Cod
 # Set TI_CGT_ROOT (e.g. macOS /Applications/ti/... or Windows C:/ti/...)
 export TI_CGT_ROOT=/Applications/ti/ti-cgt-c6000_8.5.0.LTS
 
-# Full build -> dist/HarmMonk.ZDL (6723 B) + dist/HarmMonk.png (489 B)
+# Full build -> dist/HarmMonk.ZDL (8787 B, v1.05) + dist/HarmMonk.png (489 B)
 python3 -B src/harmmonk/build.py
 ```
 
-Current build output:
-- `.text`: `2880 B` (`0xB40`), `.const`: `1568 B` (`0x620`), `.fardata`: `0 B` (`4448 B` total alloc, well under the 30,104 B limit).
-- `dist/HarmMonk.ZDL`: `6723 B` (ELF `6647 B`), `dist/HarmMonk.png`: `489 B`.
+Current build output (`v1.05`):
+- `.text`: `4480 B` (`0x1180`), `.const`: `1568 B` (`0x620`), `.fardata`: `0 B` (`6048 B` total alloc, well under the 30,104 B limit).
+- `dist/HarmMonk.ZDL`: `8787 B`, `dist/HarmMonk.png`: `489 B`.
+- `ziddle effect check dist/HarmMonk.ZDL`: `validation: PASS`.
 
 Optional flags in `src/harmmonk/build.py`:
 - `--nop`: UI smoke build with DSP replaced by NOP (`audio_nop=True`).
