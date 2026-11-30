@@ -1,6 +1,6 @@
 # Billow — Technische Dokumentation (Herangehensweise & Umsetzung)
 
-**Billow** ist ein benutzerdefinierter Stereo-**Harmonic- & Amplitude-Tremolo**-Effekt im Zoom-`.ZDL`-Format für das **Zoom MS-70CDR** (sowie kompatible Pedale wie MS-50G, MS-60B und G1on/G1Xon/B1on/B1Xon). Klangliches Vorbild ist das **Jam Pedals Harmonious Monk**, erweitert um ein **Tempo-Sync-System** mit 9 Notenteilungen und automatischer Übernahme des Pedal-Tempos.
+**Billow** (`v2.00`) ist ein benutzerdefinierter Stereo-**Harmonic- & Amplitude-Tremolo**-Effekt im Zoom-`.ZDL`-Format für das **Zoom MS-70CDR** (sowie kompatible Pedale wie MS-50G, MS-60B und G1on/G1Xon/B1on/B1Xon). Klangliche Vorbilder sind das **Jam Pedals Harmonious Monk** und das **Walrus Audio Monumental Harmonic Stereo Tremolo**, erweitert um ein **Tempo-Sync-System** mit 9 Notenteilungen, 5 Wellenformen (`Sine`, `Tri`, `Sq`, `Ramp`, `Bump`), stufenlosem Stereo-`Pan`-Phasenversatz bis 180° und automatischer Übernahme des Pedal-Tempos.
 
 ---
 
@@ -36,19 +36,19 @@ Zoom-`.ZDL`-Dateien sind dynamisch gelinkte ELF-Shared-Libraries für den **Texa
 - **Arena-Layout & Sicherheitsprüfungen**:
   `volatile unsigned int *desc = (volatile unsigned int *)(uintptr_t)ctx[3];` liefert `base = desc[0]` und `end = desc[1]`.
   `HmState` wird am Ende der Arena platziert (`(HmState *)(end - sizeof(HmState))`), nach Prüfung auf Bypass (`params[0] < 0.5f`), Nullpointer, 4-Byte-Ausrichtung (`& 3u == 0`) und ausreichende Größe (`end > base + sizeof(HmState)`).
-- **Initialisierung per Magic & Version**: Beim ersten Aufruf (oder nach einem Effektwechsel) stimmen `st->magic != HM_MAGIC` (`0x484D4F4B` = `'BLOW'`) oder `st->version != HM_VERSION` (`3u`) nicht überein, und `hm_init_state(st)` initialisiert alle Felder sauber.
+- **Initialisierung per Magic & Version**: Beim ersten Aufruf (oder nach einem Effektwechsel) stimmen `st->magic != HM_MAGIC` (`0x424C4F57u` = `'BLOW'`) oder `st->version != HM_VERSION` (`4u`) nicht überein, und `hm_init_state(st)` initialisiert alle Felder sauber.
 
 ### 2.3 Verbotene Operationen & Echtzeit-Regeln (`SPLOOP`)
 - **Kein `libm`, kein `double`**: Alle Berechnungen erfolgen ausschließlich in `float` (`32-bit`) bzw. `int32_t`/`uint32_t`, da `libm`-Funktionen (`sinf`, `expf`, `tanf`) im ZDL-Runtime-Linker nicht zur Verfügung stehen und `double` auf dem C674x unnötig Zyklen kostet.
 - **Keine Integer- oder Float-Division im Audio-/UI-Code**: Divisionen werden durch vorberechnete Kehrwerte (Multiplikation) oder Compare-and-Subtract ersetzt, da die C674x-Hardware keine direkte Divisions-Instruktion besitzt und Software-Divisionsroutinen (`__c6xabi_divf` etc.) Interrupts blockieren oder in der Firmware fehlen können.
 - **Unterbrechungsfreie Pipeline (`SPLOOP`)**:
-  Über `#pragma FUNC_INTERRUPT_THRESHOLD(Fx_MOD_Billow, 1)` (unter `__TI_COMPILER_VERSION__`) und eine vollständig **verzweigungslose (`branch-free`) 8-Sample-Innenschleife** erzeugt `cl6x --opt_level=2 --opt_for_space=3` eine unterbrechbare Software-Pipelined-Loop (`SPLOOP`) ohne `DINT`/`RINT`.
+  Über `#pragma FUNC_INTERRUPT_THRESHOLD(Fx_MOD_Billow, 1)` (unter `__TI_COMPILER_VERSION__`) und eine vollständig **verzweigungslose (`branch-free`) 8-Sample-Innenschleife** erzeugt `cl6x --opt_level=2 --opt_for_space=0` eine unterbrechbare Software-Pipelined-Loop (`SPLOOP`) ohne `DINT`/`RINT`.
 - **`GetString_*`-Callbacks in `.text`**: Die UI-Textfunktionen liegen explizit in `.text` (`CODE_SECTION(..., ".text")`), enthalten weder Funktionsaufrufe noch Schleifen oder Divisionen.
 
 ### 2.4 Größen- & Initialisierungs-Constraints
-- **Flash-Limit**: `.text + .const + .fardata <= 30.104 Bytes` (Billow liegt deutlich darunter; `dsp_cost = 25.0`).
+- **Flash-Limit**: `.text + .const + .fardata <= 30.104 Bytes` (Billow liegt mit `6840 B` deutlich darunter; `dsp_cost = 25.0`).
 - **Parameter-Materialisierung beim Laden (`materialize_init` & `init_param_setup`)**:
-  In `src/billow/build.py` werden `link_common()` (`materialize_init=True, init_param_setup=True`) sowie `init_call_loop=True`, `drop_ti_abs_symbols=True`, `dynamic_entries=17` und `anon_edit_syms=True` aktiviert. Dadurch ruft die generierte `_init`-Routine beim Laden eines Patches automatisch `ctx[34](params, zeros, 52)` und alle 8 Knob-Edit-Handler auf, sodass gespeicherte Patch-Werte sofort in `params[]` ankommen.
+  In `src/billow/build.py` werden `link_common()` (`materialize_init=True, init_param_setup=True`) sowie `init_call_loop=False`, `drop_ti_abs_symbols=False`, `dynamic_entries=21` und `anon_edit_syms=False` genutzt. Dadurch ruft die generierte `_init`-Routine beim Laden eines Patches automatisch `ctx[34](params, zeros, 56)` und alle 9 Knob-Edit-Handler auf, sodass gespeicherte Patch-Werte sofort in `params[]` ankommen.
 
 ---
 
@@ -66,31 +66,31 @@ Zoom-`.ZDL`-Dateien sind dynamisch gelinkte ELF-Shared-Libraries für den **Texa
 │   ├── init_call_loop.asm          # Kompakte Schleife für Knob-Handler in _init
 │   └── own_handlers.asm            # Gemeinsamer Edit-Handler-Body für Knobs
 ├── dist/
-│   ├── Billow.ZDL                # Gelinktes Effekt-Binary (8723 B, v1.09)
-│   └── Billow.png                # Kopiertes 128x64-Cover-Bitmap
+│   ├── Billow.ZDL                # Gelinktes Effekt-Binary (9543 B, v2.00)
+│   └── Billow.png                # 128x96-RGBA-Vorschaumaske für Zoom Effect Manager
 ├── docs/
 │   ├── BILLOW-DOKUMENTATION.md   # Diese Dokumentation
 │   └── BILLOW-DOCUMENTATION.md   # Englische Dokumentation
 └── src/billow/
-    ├── manifest.json               # Effekt-Metadaten, IDs & 8 Parameter-Definitionen
-    ├── billow_params.h           # Automatisch generierte C-Defines (Slots 5..12)
+    ├── manifest.json               # Effekt-Metadaten, IDs & 9 Parameter-Definitionen
+    ├── billow_params.h           # Automatisch generierte C-Defines (Slots 5..13)
     ├── billow.c                  # C99-DSP-Implementierung & GetString_*-Callbacks
     ├── screen.py                   # Generator & Prüfer für das 128x64-Effekt-Icon
-    ├── screen.png                  # Gerendertes 1-bpp-Bitmap (RLE: 524 B)
+    ├── screen.png                  # Gerendertes 1-bpp-Bitmap (RLE: 460 B)
     ├── build.py                    # Build-Skript für Header, Compile, ZDL-Link & PNG
     └── README.md                   # Kurzübersicht & Bedienungsanleitung
 ```
 
 **Datenfluss der Build-Pipeline**:
-1. `src/billow/manifest.json` definiert `effect_name: "Billow"`, `gid: 6` (`0x06` = `MOD`, `audio_func_name: "Fx_MOD_Billow"`), `fxid: 524` (`0x020C`, eindeutig unter `1023`), `dsp_cost: 25` und die 8 Parameter.
-2. `build/manifest_params.py` (`write_param_header`) erzeugt daraus `src/billow/billow_params.h` mit `BILLOW_<NAME>_SLOT` (`5..12`), UI-Grenzen und `DEFAULT_NORM`-Werten.
-3. `src/billow/screen.py` lädt `screen.png`, prüft die freien Knob-Pixel (`KNOB_SLOTS`) und liefert über `encode_rle(draw())` das RLE-komprimierte 128×64-Bild.
-4. `build/zdl_build.py` (`compile_c(..., space=3)`) kompiliert `billow.c` mit `cl6x` (`--c99 --opt_level=2 --opt_for_space=3 --disable_push_pop -mv6740 --abi=eabi --mem_model:data=far`).
-5. `build/linker.py` (`link(cfg)`) linkt Objektdatei, Screen-RLE, Parameter-Deskriptoren und `.init`-Stubs zu `dist/Billow.ZDL`; anschließend kopiert `build.py` `src/billow/screen.png` nach `dist/Billow.png`.
+1. `src/billow/manifest.json` definiert `effect_name: "Billow"`, `gid: 6` (`0x06` = `MOD`, `audio_func_name: "Fx_MOD_Billow"`), `fxid: 524` (`0x020C`, eindeutig unter `1023`), `dsp_cost: 25` und die 9 Parameter.
+2. `build/manifest_params.py` (`write_param_header`) erzeugt daraus `src/billow/billow_params.h` mit `BILLOW_<NAME>_SLOT` (`5..13`), UI-Grenzen und `DEFAULT_NORM`-Werten.
+3. `src/billow/screen.py` lädt `screen.png`, prüft die freien Knob-Bereiche (`KNOB_SLOTS`) und liefert über `encode_rle(draw())` das RLE-komprimierte 128×64-Bild; `save_preview_png()` exportiert die `128×96`-RGBA-Maske nach `dist/Billow.png`.
+4. `build/zdl_build.py` (`compile_c(..., space=0)`) kompiliert `billow.c` mit `cl6x` (`--c99 --opt_level=2 --opt_for_space=0 --disable_push_pop -mv6740 --abi=eabi --mem_model:data=far`).
+5. `build/linker.py` (`link(cfg)`) linkt Objektdatei, Screen-RLE, Parameter-Deskriptoren und `.init`-Stubs zu `dist/Billow.ZDL`.
 
 ---
 
-### 3.2 Parameter-Design (8 Knobs auf 3 Seiten)
+### 3.2 Parameter-Design (9 Knobs auf 3 Seiten)
 
 Die Zoom-Firmware speichert die rohen Knob-Werte in `params[5 + idx]` als `raw = knob_int / 100.0f` (auch bei Enum-Knobs; Enums werden daher im DSP über `(int)(params[slot] * 100.0f + 0.5f)` dekodiert).
 
@@ -100,10 +100,11 @@ Die Zoom-Firmware speichert die rohen Knob-Werte in `params[5 + idx]` als `raw =
 | **1** | 2 | `Depth` | `0..100` | `65` | linear (`0.00..1.00`) | Modulationstiefe (`0..100%`) |
 | **1** | 3 | `Mix` | `0..100` | `100` | linear (`0.0..1.0`) | Dry/Wet-Anteil |
 | **2** | 4 | `Mode` | `0..1` | `0` | enum / `GetString_HmMode` | `0 = Harm` (Default), `1 = Amp` |
-| **2** | 5 | `Wave` | `0..2` | `0` | enum / `GetString_HmWave` | `0 = Sine`, `1 = Tri`, `2 = Sq` |
+| **2** | 5 | `Wave` | `0..4` | `0` | enum / `GetString_HmWave` | `0 = Sine`, `1 = Tri`, `2 = Sq`, `3 = Ramp`, `4 = Bump` |
 | **2** | 6 | `Sync` | `0..9` | `0` | enum / `GetString_HmSync` | `Off`, `1/1`, `1/2.`, `1/2`, `1/4.`, `1/4`, `1/8.`, `1/8`, `1/8T`, `1/16` |
-| **3** | 7 | `Level` | `0..150` | `100` | stückweise linear (`0.0..2.0`) | Ausgangspegel (`100` = Unity, `150` = +6 dB) |
+| **3** | 7 | `Level` | `0..150` | `128` | stückweise linear (`0.0..2.0`) | Ausgangspegel (`100` = Unity, `128` = Default, `150` = +6 dB) |
 | **3** | 8 | `Tone` | `0..100` | `50` | quadratisch / dual | LR2-Crossover (`200..900 Hz`) in `Harm`; LPF / Shelf in `Amp` |
+| **3** | 9 | `Pan` | `0..100` | `0` | linear (`0..180°` L/R-Offset) | Stereo-LFO-Phasenversatz (`0` = Dual-Mono, `100` = 180° Stereo) |
 
 **`GetString_*`-Details**:
 - **`GetString_HmMode`, `GetString_HmWave`, `GetString_HmSync`**: Nutzen die gemeinsame Inline-Hilfsfunktion `hm_name()` über 5-Byte-NUL-gepaddete Lookup-Tabellen (`hm_mode_names`, `hm_wave_names`, `hm_sync_names`) — komplett ohne Schleifen und ohne Division.
@@ -114,14 +115,15 @@ Die Zoom-Firmware speichert die rohen Knob-Werte in `params[5 + idx]` als `raw =
 ### 3.3 DSP-Architektur in `billow.c`
 
 #### Zustandsstruktur `HmState`
-Alle persistierten Werte liegen in `HmState` (96 Bytes, 4-Byte-aligned):
-- `magic`, `version`: Integritätsprüfung (`0x424C4F57u`, `3u`).
+Alle persistierten Werte liegen in `HmState` (**112 Bytes**, 4-Byte-aligned):
+- `magic`, `version`: Integritätsprüfung (`0x424C4F57u`, `4u`).
 - `phase`: 32-Bit-Unsigned-Phasenakkumulator (`0 .. 2^32 - 1` = ein Zyklus).
 - `lp1L`, `lp2L`, `hp1L`, `hp2L`, `lp1R`, `lp2R`, `hp1R`, `hp2R`: Kaskadierte 1-Pol-Zustände für das 2.-Ordnung-Linkwitz-Riley-Crossover (`LR2`) im `Harm`-Modus.
 - `ap1L`, `ap2L`, `ap1R`, `ap2R`: Zustände des zweistufigen 1.-Ordnung-Allpass-Vibe-Netzwerks im `Harm`-Modus.
 - `ampToneL`, `ampToneR`: Tiefpass-Zustände für das Vollband-Tone-Filter im `Amp`-Modus.
-- `sqSlew`: Zustand des ~3-ms-Slew-Limiters (`0.045f`) für die Rechteck-Wellenform.
-- `depth`, `mix`, `level`, `gXover`, `gAmpTone`, `ampBright`: Geglättete Parameter- und Filterkoeffizienten.
+- `sqSlewL`, `sqSlewR`: Zustände der ~3-ms-Slew-Limiter (`0.045f`) für die Rechteck-Wellenform (`L`/`R`).
+- `rampSlewL`, `rampSlewR`: Zustände der ~2-ms-Slew-Limiter (`0.065f`) für die Ramp-Wellenform (`L`/`R`).
+- `depth`, `mix`, `level`, `pan`, `gXover`, `gAmpTone`, `ampBright`: Geglättete Parameter- und Filterkoeffizienten.
 
 #### Tempo-Sync & 4-OS-Fingerprint-Tabelle (`hm_f_fw`)
 Ist `syncIdx == 0` (`Off`):
@@ -137,16 +139,27 @@ $$\text{freqHz} = \text{bpm} \cdot \text{hm\_sync\_hz\_per\_bpm}[\text{syncIdx}]
 und das Phaseninkrement lautet (über Hardware-`SPTRUNC` via `(uint32_t)(int32_t)` ohne `__c6xabi_fixfu`):
 $$\text{phaseInc} = \lfloor \text{freqHz} \cdot 97391{,}5483 \rfloor \quad \text{mit } \frac{2^{32}}{44100} \approx 97391{,}5483$$
 
-#### LFO & Wellenformen (ohne `libm`)
-In jedem Sample wird `phase` als vorzeichenbehaftetes `int32_t` auf $t \in [-1, 1)$ skaliert (`(float)(int32_t)phase * (1.0f / 2147483648.0f)`):
+#### LFO, Stereo-Panning & Wellenformen (ohne `libm`)
+In jedem Sample wird zunächst der Stereo-Phasenversatz über einen überlaufsicheren Shift berechnet (ohne `__c6xabi_fixfu`):
+```c
+uint32_t panOffset = (uint32_t)(int32_t)(pan * 1073741824.0f) << 1;
+uint32_t phaseL = phase;
+uint32_t phaseR = phase + panOffset; /* 0..180 deg je nach Pan 0..100 */
+```
+Für `phaseL` und `phaseR` wird jeweils `t = (float)(int32_t)ph * (1.0f / 2147483648.0f)` ($t \in [-1, 1)$) berechnet:
 - **Sine (`Wave = 0`)**: Parabolische Sinus-Approximation mit Verfeinerung (max. Fehler ~0,001):
   $$y = 4 t (1 - |t|), \qquad \text{lfoSine} = 0{,}225 \cdot (y |y| - y) + y$$
 - **Triangle (`Wave = 1`)**:
   $$\text{lfoTri} = 1 - 2 |t|$$
 - **Soft-Slewed Square (`Wave = 2`)**:
-  Das harte Rechteck `sqTarget = (t >= 0.0f) ? 1.0f : -1.0f` wird kontinuierlich mit einem 1-Pol-Tiefpass (~3 ms Kanten-Slew bei 44,1 kHz, Koeffizient `0.045f`) geglättet (`sqSlew += 0.045f * (sqTarget - sqSlew)`), um Schaltklicks vollständig zu vermeiden.
+  Das harte Rechteck `sqTarget = (t >= 0.0f) ? 1.0f : -1.0f` wird mit `sqSlew += 0.045f * (sqTarget - sqSlew)` (~3 ms Kanten-Slew) geglättet.
+- **Ramp (`Wave = 3`)**:
+  Steigende Sägezahn-Rampe `rampTarget = 2.0f * ((float)ph * (1.0f / 4294967296.0f)) - 1.0f`, geglättet mit `rampSlew += 0.065f * (rampTarget - rampSlew)` (~2 ms Anti-Click-Slew beim Zurückspringen).
+- **Bump (`Wave = 4`)**:
+  Weiche, druckvolle $C^1$-Kuppel mit $x = 1 - |t|$:
+  $$\text{lfoBump} = 2 \cdot \big(x^2 (3 - 2x)\big) - 1$$
 
-Alle drei Wellenformen werden in der Innenschleife verzweigungsfrei über die vorab gesetzten Gewichte `wSine`, `wTri`, `wSq` gemischt.
+Alle fünf Wellenformen werden in der Innenschleife verzweigungsfrei über `wSine`, `wTri`, `wSq`, `wRamp` und `wBump` gemischt.
 
 #### Crossover, 180°-Modulation, Phaser/Vibe & Output
 - **Crossover & LFO-Sweep (`Harm`-Modus)**:
@@ -173,12 +186,12 @@ Alle drei Wellenformen werden in der Innenschleife verzweigungsfrei über die vo
 
 ---
 
-### 3.4 UI-Bitmap (`screen.py` & `screen.png`)
+### 3.4 UI-Bitmap (`screen.py`, `screen.png` & `dist/Billow.png`)
 
-`src/billow/screen.py` generiert ein 128×64-Monochrom-Bitmap (`screen.png`, Zoom-RLE-Größe: **568 Bytes**) im Stompbox-Pedal-Look:
-- **Header-Artwork**: Zwei ausgeprägte 8-Bit-Wellenberge, die sich oben in Gischt und Schaum auflösen, verschmolzen mit dem geschwungenen `B I L L O W`-Schriftzug im Wellenkörper.
-- **3 Live-Drehregler-Platzhalter**: `SPD` (`parameterId: 2` = `Speed` bei `(18, 41)`), `DPT` (`parameterId: 3` = `Depth` bei `(54, 41)`) und `WAV` (`parameterId: 6` = `Wave` bei `(90, 41)`) sind als Kreise mit Indikatorstrich gezeichnet und mit ihren Beschriftungen oberhalb platziert.
-- **Live-Regler-Darstellung**: In `build.py` wird `knob_bitmap=None` genutzt, sodass die Zoom-Firmware das eingebaute `20×15×11`-Drehregler-Widget (`[20, 15, 11, 0, 2, 0]`) direkt an diesen Positionen einblendet und den aktuellen Wert live darstellt.
+`src/billow/screen.py` generiert ein 128×64-Monochrom-Bitmap (`screen.png`, Zoom-RLE-Größe: **460 Bytes**) im Stompbox-Pedal-Look:
+- **Header-Artwork**: Zwei schäumende 8-Bit-Wellenberge (`x = 11..115`), verschmolzen mit dem geschwungenen `BILLOW`-Schriftzug und dem Untertitel `HARMONIC TREM`.
+- **3 Live-Drehregler-Platzhalter**: `SPEED` (`parameterId: 2` bei `(18, 41)`), `DEPTH` (`parameterId: 3` bei `(54, 41)`) und `WAVE` (`parameterId: 6` bei `(90, 41)`) sind als Kreise mit Indikatorstrich gezeichnet und mit vollen Beschriftungen oberhalb platziert.
+- **Live-Regler-Darstellung & Vorschau-Maske**: In `build.py` wird `knob_style=KNOB_STYLES[7]` (`[20, 15, 11, 0, 7, 0]`) genutzt, sodass die Zoom-Firmware das eingebaute Drehregler-Widget direkt an diesen Positionen einblendet. `save_preview_png()` erzeugt zudem `dist/Billow.png` als `128×96`-RGBA-Maske (schwarze Pixel auf transparentem Hintergrund im 4:3-LCD-Seitenverhältnis) für den Zoom Effect Manager.
 
 ---
 
@@ -212,24 +225,17 @@ Für das Erzeugen von `dist/Billow.ZDL` und `dist/Billow.png` wird der **TI C600
 # TI_CGT_ROOT setzen (z. B. macOS /Applications/ti/... oder Windows C:/ti/...)
 export TI_CGT_ROOT=/Applications/ti/ti-cgt-c6000_8.5.0.LTS
 
-# Vollständiger Build -> dist/Billow.ZDL (8723 B, v1.09) + dist/Billow.png
+# Vollständiger Build -> dist/Billow.ZDL (9543 B, v2.00) + dist/Billow.png
 python3 -B src/billow/build.py
 ```
 
-Ergebnis des aktuellen Builds (`v1.09`):
-- `.text`: `4480 B` (`0x1180`), `.const`: `1600 B` (`0x640`), `.fardata`: `0 B` (`6080 B` gesamt, deutlich unter dem 30.104-B-Limit).
-- `dist/Billow.ZDL`: `8723 B` (ELF `8647 B`).
-- `ziddle effect check dist/Billow.ZDL`: `validation: PASS`.
+Ergebnis des aktuellen Builds (`v2.00`):
+- `.text`: `5280 B`, `.const`: `1560 B`, `.fardata`: `0 B` (`6840 B` gesamt, deutlich unter dem 30.104-B-Limit).
+- `dist/Billow.ZDL`: `9543 B`.
+- `ziddle effect check dist/Billow.ZDL`: `validation: PASS` (9 Parameter, 35 Relocations OK).
 
 Optionale Build-Flags in `src/billow/build.py`:
+- `--no-bump`: Vollständiger Build ohne Erhöhung von `fxid_version`.
 - `--nop`: UI-Smoke-Test ohne DSP (`audio_nop=True`).
 - `--out <pfad>`: Ausgabedatei frei wählen.
 - `--gid <nr>`: Effekt-Kategorie für Tests überschreiben (z. B. `7` für `SFX`).
-
----
-
-## 5. Geplante Version 2 (Roadmap)
-
-Inspiriert vom **Walrus Audio Monumental Harmonic Stereo Tremolo** ist für Version 2 folgende Erweiterung geplant:
-- **Weitere Wellenformen (`Wave = 0..4`)**: Ergänzung um `Ramp` (Rampe mit Anti-Click-Slew) und `Bump` (weiche, druckvolle Kuppel).
-- **Stereo-Panning (`Pan`, Seite 3 / Knob 3, `0..100`, Default `0`)**: Stufenloser L/R-LFO-Phasenversatz bis 180° — von Dual-Mono (`0`) bis zu breitem Stereo-Auto-Panning (`Amp`) bzw. 3D-Stereo-Harmonic-Swirl (`Harm`).
