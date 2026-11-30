@@ -59,8 +59,8 @@ def main() -> None:
     if "--headers" in args:
         return
 
-    from linker import GID_PREFIX, LinkerConfig, link, params_from_manifest  # noqa: E402
-    from screen import KNOB_SLOTS, draw  # noqa: E402
+    from linker import GID_PREFIX, KNOB_STYLES, LinkerConfig, link, params_from_manifest  # noqa: E402
+    from screen import KNOB_SLOTS, draw, save_preview_png  # noqa: E402
 
     defines: list[str] = []
     if "--gid" in sys.argv:
@@ -88,7 +88,7 @@ def main() -> None:
         flags_byte=manifest.get("flags_byte", 0x01),
         screen_image=encode_rle(draw()),
         knob_positions=KNOB_SLOTS,
-        knob_bitmap=None,
+        knob_style=KNOB_STYLES[7],
         audio_nop=manifest.get("audio_nop", False) or "--nop" in args,
         dsp_cost=manifest.get("dsp_cost", 25.0),
         **{
@@ -103,7 +103,7 @@ def main() -> None:
     link(cfg)
     obj.unlink(missing_ok=True)
     out_png = out_zdl.with_suffix(".png")
-    shutil.copyfile(HERE / "screen.png", out_png)
+    save_preview_png(draw(), out_png)
     print(f"\n[billow] done -> {out_zdl} (+ {out_png.name})")
 
 

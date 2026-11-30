@@ -37,7 +37,7 @@ HM_EXPAND_PRAGMA(CODE_SECTION(GetString_HmSync, ".text"))
 #endif
 
 #define HM_MAGIC   0x424C4F57u  /* 'BLOW' */
-#define HM_VERSION 3u
+#define HM_VERSION 4u
 #define HM_BLOCK   8
 
 /* 4-OS fingerprint table (from drumbox.c): 3x (addr, expected_val),
@@ -92,10 +92,14 @@ typedef struct {
     float ap2R;
     float ampToneL;
     float ampToneR;
-    float sqSlew;
+    float sqSlewL;
+    float sqSlewR;
+    float rampSlewL;
+    float rampSlewR;
     float depth;
     float mix;
     float level;
+    float pan;
     float gXover;
     float gAmpTone;
     float ampBright;
@@ -176,10 +180,14 @@ HM_INLINE void hm_init_state(HmState *st)
     st->ap2R     = 0.0f;
     st->ampToneL = 0.0f;
     st->ampToneR = 0.0f;
-    st->sqSlew   = 1.0f;
+    st->sqSlewL  = 1.0f;
+    st->sqSlewR  = 1.0f;
+    st->rampSlewL = 0.0f;
+    st->rampSlewR = 0.0f;
     st->depth    = BILLOW_DEPTH_DEFAULT_NORM;
     st->mix      = BILLOW_MIX_DEFAULT_NORM;
     st->level    = BILLOW_LEVEL_DEFAULT_NORM;
+    st->pan      = BILLOW_PAN_DEFAULT_NORM;
     st->gXover   = 0.052f;
     st->gAmpTone = 1.0f;
     st->ampBright = 0.0f;
@@ -232,8 +240,9 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
     float rawLevel    = hm_param_f(params[BILLOW_LEVEL_SLOT], BILLOW_LEVEL_DEFAULT_NORM, 0.0f, 1.5f);
     float targetLevel = (rawLevel > 1.0f) ? (1.0f + 2.0f * (rawLevel - 1.0f)) : rawLevel;
     float toneKnob    = hm_param_f(params[BILLOW_TONE_SLOT], BILLOW_TONE_DEFAULT_NORM, 0.0f, 1.0f);
+    float targetPan   = hm_param_f(params[BILLOW_PAN_SLOT], BILLOW_PAN_DEFAULT_NORM, 0.0f, 1.0f);
 
-    if (wave < 0) wave = 0; else if (wave > 2) wave = 2;
+    if (wave < 0) wave = 0; else if (wave > 4) wave = 4;
     if (syncIdx < 0) syncIdx = 0; else if (syncIdx > 9) syncIdx = 9;
 
     /* Compute LFO frequency in Hz */
@@ -286,10 +295,14 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
     float ap2R        = st->ap2R;
     float ampToneL    = st->ampToneL;
     float ampToneR    = st->ampToneR;
-    float sqSlew      = st->sqSlew;
+    float sqSlewL     = st->sqSlewL;
+    float sqSlewR     = st->sqSlewR;
+    float rampSlewL   = st->rampSlewL;
+    float rampSlewR   = st->rampSlewR;
     float depth       = st->depth;
     float mix         = st->mix;
     float level       = st->level;
+    float pan         = st->pan;
     float gXover      = st->gXover;
     float gAmpTone    = st->gAmpTone;
     float ampBright   = st->ampBright;
@@ -299,7 +312,9 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
     float isHarm      = 1.0f - isAmp;
     float wTri        = (wave == 1) ? 1.0f : 0.0f;
     float wSq         = (wave == 2) ? 1.0f : 0.0f;
-    float wSine       = 1.0f - wTri - wSq;
+    float wRamp       = (wave == 3) ? 1.0f : 0.0f;
+    float wBump       = (wave == 4) ? 1.0f : 0.0f;
+    float wSine       = 1.0f - wTri - wSq - wRamp - wBump;
 
     int i;
     for (i = 0; i < HM_BLOCK; i++) {
@@ -307,74 +322,100 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
         depth += 0.005f * (targetDepth - depth);
         mix   += 0.005f * (targetMix   - mix);
         level += 0.005f * (targetLevel - level);
+        pan   += 0.005f * (targetPan   - pan);
 
-        /* LFO phase -> t in [-1, 1) */
-        float t = (float)(int32_t)phase * (1.0f / 2147483648.0f);
-        float at = hm_absf(t);
+        /* Stereo L/R LFO phases (0..180-deg offset via overflow-safe shift) */
+        uint32_t panOffset = (uint32_t)(int32_t)(pan * 1073741824.0f) << 1;
+        uint32_t phaseL = phase;
+        uint32_t phaseR = phase + panOffset;
 
-        /* Sine approximation (max error ~0.001, no libm) */
-        float y = 4.0f * t * (1.0f - at);
-        float lfoSine = 0.225f * (y * hm_absf(y) - y) + y;
+        /* Left LFO evaluation */
+        float tL = (float)(int32_t)phaseL * (1.0f / 2147483648.0f);
+        float atL = hm_absf(tL);
+        float yL = 4.0f * tL * (1.0f - atL);
+        float lfoSineL = 0.225f * (yL * hm_absf(yL) - yL) + yL;
+        float lfoTriL = 1.0f - 2.0f * atL;
+        float sqTargetL = (tL >= 0.0f) ? 1.0f : -1.0f;
+        sqSlewL += 0.045f * (sqTargetL - sqSlewL);
+        float rampTargetL = 2.0f * ((float)phaseL * (1.0f / 4294967296.0f)) - 1.0f;
+        rampSlewL += 0.065f * (rampTargetL - rampSlewL);
+        float xBumpL = 1.0f - atL;
+        float lfoBumpL = 2.0f * (xBumpL * xBumpL * (3.0f - 2.0f * xBumpL)) - 1.0f;
+        float lfoL = wSine * lfoSineL + wTri * lfoTriL + wSq * sqSlewL + wRamp * rampSlewL + wBump * lfoBumpL;
 
-        /* Triangle in [-1, 1] */
-        float lfoTri = 1.0f - 2.0f * at;
-
-        /* Soft-slewed Square (~3 ms anti-click edge) */
-        float sqTarget = (t >= 0.0f) ? 1.0f : -1.0f;
-        sqSlew += 0.045f * (sqTarget - sqSlew);
-
-        float lfo = wSine * lfoSine + wTri * lfoTri + wSq * sqSlew;
+        /* Right LFO evaluation */
+        float tR = (float)(int32_t)phaseR * (1.0f / 2147483648.0f);
+        float atR = hm_absf(tR);
+        float yR = 4.0f * tR * (1.0f - atR);
+        float lfoSineR = 0.225f * (yR * hm_absf(yR) - yR) + yR;
+        float lfoTriR = 1.0f - 2.0f * atR;
+        float sqTargetR = (tR >= 0.0f) ? 1.0f : -1.0f;
+        sqSlewR += 0.045f * (sqTargetR - sqSlewR);
+        float rampTargetR = 2.0f * ((float)phaseR * (1.0f / 4294967296.0f)) - 1.0f;
+        rampSlewR += 0.065f * (rampTargetR - rampSlewR);
+        float xBumpR = 1.0f - atR;
+        float lfoBumpR = 2.0f * (xBumpR * xBumpR * (3.0f - 2.0f * xBumpR)) - 1.0f;
+        float lfoR = wSine * lfoSineR + wTri * lfoTriR + wSq * sqSlewR + wRamp * rampSlewR + wBump * lfoBumpR;
 
         /* Harm uses symmetric uBase for balanced crossover; Amp uses EA/Diamond optical curve on Sine */
-        float uBase = 0.5f + 0.5f * lfo;
-        float uSine = uBase * (0.55f + 0.45f * uBase);
-        float uAmp  = wSine * uSine + (1.0f - wSine) * uBase;
-        float gLowH  = (1.0f - depth) + depth * uBase;
-        float gHighH = (1.0f - depth) + depth * (1.0f - uBase);
-        float gAmp   = ((1.0f - depth) + depth * uAmp) * (1.0f + 0.20f * depth);
+        float uBaseL = 0.5f + 0.5f * lfoL;
+        float uSineL = uBaseL * (0.55f + 0.45f * uBaseL);
+        float uAmpL  = wSine * uSineL + (1.0f - wSine) * uBaseL;
+        float gLowH_L  = (1.0f - depth) + depth * uBaseL;
+        float gHighH_L = (1.0f - depth) + depth * (1.0f - uBaseL);
+        float gAmpL    = ((1.0f - depth) + depth * uAmpL) * (1.0f + 0.20f * depth);
+
+        float uBaseR = 0.5f + 0.5f * lfoR;
+        float uSineR = uBaseR * (0.55f + 0.45f * uBaseR);
+        float uAmpR  = wSine * uSineR + (1.0f - wSine) * uBaseR;
+        float gLowH_R  = (1.0f - depth) + depth * uBaseR;
+        float gHighH_R = (1.0f - depth) + depth * (1.0f - uBaseR);
+        float gAmpR    = ((1.0f - depth) + depth * uAmpR) * (1.0f + 0.20f * depth);
 
         float inL = fxBuf[i];
         float inR = fxBuf[i + HM_BLOCK];
 
         /* Harm mode: LFO-swept LR2 crossover + 2-stage all-pass phaser/vibe at high Depth */
         float vibeAmt = depth * depth;
-        float gMod = gXover * (1.0f + 0.55f * vibeAmt * lfo);
+        float gModL = gXover * (1.0f + 0.55f * vibeAmt * lfoL);
+        float gModR = gXover * (1.0f + 0.55f * vibeAmt * lfoR);
 
-        lp1L += gMod * (inL - lp1L);
-        lp2L += gMod * (lp1L - lp2L);
+        lp1L += gModL * (inL - lp1L);
+        lp2L += gModL * (lp1L - lp2L);
         float h1L = inL - hp1L;
-        hp1L += gMod * h1L;
+        hp1L += gModL * h1L;
         float h2L = h1L - hp2L;
-        hp2L += gMod * h2L;
+        hp2L += gModL * h2L;
 
-        lp1R += gMod * (inR - lp1R);
-        lp2R += gMod * (lp1R - lp2R);
+        lp1R += gModR * (inR - lp1R);
+        lp2R += gModR * (lp1R - lp2R);
         float h1R = inR - hp1R;
-        hp1R += gMod * h1R;
+        hp1R += gModR * h1R;
         float h2R = h1R - hp2R;
-        hp2R += gMod * h2R;
+        hp2R += gModR * h2R;
 
-        float harmL = lp2L * gLowH - h2L * gHighH;
-        float harmR = lp2R * gLowH - h2R * gHighH;
+        float harmL = lp2L * gLowH_L - h2L * gHighH_L;
+        float harmR = lp2R * gLowH_R - h2R * gHighH_R;
 
         /* 2-stage unity-gain 1st-order All-Pass Vibe network (~250..1600 Hz) */
-        float a = 1.0f - (0.035f + 0.170f * uBase);
         float vibeMix = 0.45f * vibeAmt;
-        float y1L = -a * harmL + ap1L;
-        ap1L = harmL + a * y1L;
-        float y2L = -a * y1L + ap2L;
-        ap2L = y1L + a * y2L;
+        float aL = 1.0f - (0.035f + 0.170f * uBaseL);
+        float y1L = -aL * harmL + ap1L;
+        ap1L = harmL + aL * y1L;
+        float y2L = -aL * y1L + ap2L;
+        ap2L = y1L + aL * y2L;
         harmL += vibeMix * (y2L - harmL);
 
-        float y1R = -a * harmR + ap1R;
-        ap1R = harmR + a * y1R;
-        float y2R = -a * y1R + ap2R;
-        ap2R = y1R + a * y2R;
+        float aR = 1.0f - (0.035f + 0.170f * uBaseR);
+        float y1R = -aR * harmR + ap1R;
+        ap1R = harmR + aR * y1R;
+        float y2R = -aR * y1R + ap2R;
+        ap2R = y1R + aR * y2R;
         harmR += vibeMix * (y2R - harmR);
 
         /* Amp mode: EA/Diamond optical modulation with subtle loudness compensation & full-range Tone */
-        float ampRawL = inL * gAmp;
-        float ampRawR = inR * gAmp;
+        float ampRawL = inL * gAmpL;
+        float ampRawR = inR * gAmpR;
         ampToneL += gAmpTone * (ampRawL - ampToneL);
         ampToneR += gAmpTone * (ampRawR - ampToneR);
         float ampOutL = ampMixLP * ampToneL + ampMixRaw * (ampRawL + ampBright * (ampRawL - ampToneL));
@@ -389,25 +430,29 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
         phase += phaseInc;
     }
 
-    st->phase    = phase;
-    st->lp1L     = lp1L;
-    st->lp2L     = lp2L;
-    st->hp1L     = hp1L;
-    st->hp2L     = hp2L;
-    st->lp1R     = lp1R;
-    st->lp2R     = lp2R;
-    st->hp1R     = hp1R;
-    st->hp2R     = hp2R;
-    st->ap1L     = ap1L;
-    st->ap2L     = ap2L;
-    st->ap1R     = ap1R;
-    st->ap2R     = ap2R;
-    st->ampToneL = ampToneL;
-    st->ampToneR = ampToneR;
-    st->sqSlew   = sqSlew;
-    st->depth    = depth;
-    st->mix      = mix;
-    st->level    = level;
+    st->phase     = phase;
+    st->lp1L      = lp1L;
+    st->lp2L      = lp2L;
+    st->hp1L      = hp1L;
+    st->hp2L      = hp2L;
+    st->lp1R      = lp1R;
+    st->lp2R      = lp2R;
+    st->hp1R      = hp1R;
+    st->hp2R      = hp2R;
+    st->ap1L      = ap1L;
+    st->ap2L      = ap2L;
+    st->ap1R      = ap1R;
+    st->ap2R      = ap2R;
+    st->ampToneL  = ampToneL;
+    st->ampToneR  = ampToneR;
+    st->sqSlewL   = sqSlewL;
+    st->sqSlewR   = sqSlewR;
+    st->rampSlewL = rampSlewL;
+    st->rampSlewR = rampSlewR;
+    st->depth     = depth;
+    st->mix       = mix;
+    st->level     = level;
+    st->pan       = pan;
 }
 
 /* ------------------------------------------------------------------------
@@ -419,10 +464,12 @@ static const uint8_t hm_mode_names[2 * 5] = {
     'A','m','p', 0,  0,
 };
 
-static const uint8_t hm_wave_names[3 * 5] = {
+static const uint8_t hm_wave_names[5 * 5] = {
     'S','i','n','e', 0,
     'T','r','i', 0,  0,
     'S','q', 0,  0,  0,
+    'R','a','m','p', 0,
+    'B','u','m','p', 0,
 };
 
 static const uint8_t hm_sync_names[10 * 5] = {
@@ -459,7 +506,7 @@ int GetString_HmMode(unsigned int v, char *s)
 
 int GetString_HmWave(unsigned int v, char *s)
 {
-    return hm_name(hm_wave_names, 2u, v, s);
+    return hm_name(hm_wave_names, 4u, v, s);
 }
 
 int GetString_HmSync(unsigned int v, char *s)

@@ -11,7 +11,7 @@
   "fxid": 524,
   "fxid_comment": "0x020C. Unused under 1023 (Floppy is 522, DrumBox is 520). Patches store it: never change after release.",
 
-  "fxid_version": "1.09",
+  "fxid_version": "2.00",
   "flags_byte": 1,
 
   "params": [
@@ -19,10 +19,11 @@
     {"name": "Depth", "type": "knob", "max": 100, "default": 65, "scale": "linear", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 0.65, "comment": "Modulation depth (0..100% linear)."},
     {"name": "Mix", "type": "knob", "max": 100, "default": 100, "scale": "linear", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 1.0, "comment": "Dry/wet blend (0..100%)."},
     {"name": "Mode", "type": "knob", "max": 1, "default": 0, "scale": "enum", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 0.0, "getstr": "GetString_HmMode", "comment": "0 = Harm (180-deg phase-opposed LPF/HPF + vibe), 1 = Amp (EA/Diamond full-band tremolo)."},
-    {"name": "Wave", "type": "knob", "max": 2, "default": 0, "scale": "enum", "audio_min": 0.0, "audio_max": 2.0, "audio_default": 0.0, "getstr": "GetString_HmWave", "comment": "0 = Sine, 1 = Tri, 2 = Sq (soft-slewed)."},
+    {"name": "Wave", "type": "knob", "max": 4, "default": 0, "scale": "enum", "audio_min": 0.0, "audio_max": 4.0, "audio_default": 0.0, "getstr": "GetString_HmWave", "comment": "0 = Sine, 1 = Tri, 2 = Sq, 3 = Ramp, 4 = Bump."},
     {"name": "Sync", "type": "knob", "max": 9, "default": 0, "scale": "enum", "audio_min": 0.0, "audio_max": 9.0, "audio_default": 0.0, "getstr": "GetString_HmSync", "comment": "0 = Off (uses Speed), 1..9 = 1/1, 1/2., 1/2, 1/4., 1/4, 1/8., 1/8, 1/8T, 1/16 (synced to pedal BPM)."},
-    {"name": "Level", "type": "knob", "max": 150, "default": 100, "scale": "linear", "audio_min": 0.0, "audio_max": 1.5, "audio_default": 1.0, "comment": "Output gain (100 = unity, 150 = +3.5 dB)."},
-    {"name": "Tone", "type": "knob", "max": 100, "default": 50, "scale": "linear", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 0.5, "comment": "Crossover frequency (~250..1200 Hz, default ~550 Hz) in Harm mode; gentle tilt/LPF in Amp mode."}
+    {"name": "Level", "type": "knob", "max": 150, "default": 128, "scale": "linear", "audio_min": 0.0, "audio_max": 1.5, "audio_default": 1.28, "comment": "Output gain (100 = unity, 128 = default, 150 = +6 dB boost)."},
+    {"name": "Tone", "type": "knob", "max": 100, "default": 50, "scale": "linear", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 0.5, "comment": "Crossover frequency (200..900 Hz, default 375 Hz) in Harm mode; LPF/presence shelf in Amp mode."},
+    {"name": "Pan", "type": "knob", "max": 100, "default": 0, "scale": "linear", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 0.0, "comment": "Stereo L/R LFO phase spread (0 = dual-mono, 100 = 180-deg wide stereo panning)."}
   ],
 
   "audio_nop": false
