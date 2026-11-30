@@ -2,7 +2,8 @@
 """Build HarmMonk.ZDL from harmmonk.c + manifest.json + screen.py.
 
 Usage:
-  python -B build.py            # full build -> ../../dist/HarmMonk.ZDL
+  python -B build.py            # full build -> ../../dist/HarmMonk.ZDL (auto-bumps fxid_version)
+  python -B build.py --no-bump  # full build without bumping fxid_version
   python -B build.py --headers  # only regenerate harmmonk_params.h (no TI needed)
   python -B build.py --nop      # smoke build: UI only, DSP replaced by NOP
   python -B build.py --no-init  # without the materializing _init (bisect only)
@@ -13,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -26,12 +28,31 @@ from manifest_params import write_param_header  # noqa: E402
 from zdl_build import compile_c, encode_rle, link_common  # noqa: E402
 
 
+def _bump_version(ver: str) -> str:
+    major_s, minor_s = ver.split(".")
+    major, minor = int(major_s), int(minor_s) + 1
+    if minor >= 100:
+        major += 1
+        minor = 0
+    return f"{major}.{minor:02d}"
+
+
 def main() -> None:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
 
     args = set(sys.argv[1:])
-    manifest = json.loads((HERE / "manifest.json").read_text())
+    manifest_path = HERE / "manifest.json"
+    manifest_text = manifest_path.read_text()
+    manifest = json.loads(manifest_text)
+    if "--headers" not in args and "--no-bump" not in args:
+        old_ver = manifest.get("fxid_version", "1.00")
+        new_ver = _bump_version(old_ver)
+        manifest["fxid_version"] = new_ver
+        manifest_path.write_text(
+            re.sub(r'("fxid_version"\s*:\s*)"[^"]*"', rf'\g<1>"{new_ver}"', manifest_text, count=1)
+        )
+        print(f"[harmmonk] version {old_ver} -> {new_ver}")
 
     write_param_header(manifest, HERE / "harmmonk_params.h", "HARMMONK")
     print("[harmmonk] headers regenerated")
@@ -53,7 +74,7 @@ def main() -> None:
         out_zdl = Path(sys.argv[sys.argv.index("--out") + 1]).resolve()
     out_zdl.parent.mkdir(parents=True, exist_ok=True)
 
-    compile_c(HERE / "harmmonk.c", obj, defines=defines, space=3)
+    compile_c(HERE / "harmmonk.c", obj, defines=defines, space=0)
 
     cfg = LinkerConfig(
         effect_name=manifest["effect_name"],
@@ -73,10 +94,10 @@ def main() -> None:
         **{
             **link_common(),
             "materialize_init": "--no-init" not in args,
-            "init_call_loop": True,
-            "drop_ti_abs_symbols": True,
-            "dynamic_entries": 17,
-            "anon_edit_syms": True,
+            "init_call_loop": False,
+            "drop_ti_abs_symbols": False,
+            "dynamic_entries": 21,
+            "anon_edit_syms": False,
         },
     )
     link(cfg)

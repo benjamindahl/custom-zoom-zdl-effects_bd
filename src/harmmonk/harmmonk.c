@@ -27,7 +27,6 @@
 #define HM_EXPAND_PRAGMA(x) HM_DO_PRAGMA(x)
 #define HM_ALWAYS_INLINE(func) HM_EXPAND_PRAGMA(FUNC_ALWAYS_INLINE(func))
 HM_EXPAND_PRAGMA(CODE_SECTION(HM_AUDIO_FUNC, ".audio"))
-HM_EXPAND_PRAGMA(FUNC_INTERRUPT_THRESHOLD(HM_AUDIO_FUNC, 1))
 HM_EXPAND_PRAGMA(CODE_SECTION(GetString_HmMode, ".text"))
 HM_EXPAND_PRAGMA(CODE_SECTION(GetString_HmWave, ".text"))
 HM_EXPAND_PRAGMA(CODE_SECTION(GetString_HmSync, ".text"))
@@ -38,7 +37,7 @@ HM_EXPAND_PRAGMA(CODE_SECTION(GetString_HmSync, ".text"))
 #endif
 
 #define HM_MAGIC   0x484D4F4Bu  /* 'HMOK' */
-#define HM_VERSION 1u
+#define HM_VERSION 2u
 #define HM_BLOCK   8
 
 /* 4-OS fingerprint table (from drumbox.c): 3x (addr, expected_val),
@@ -79,8 +78,14 @@ typedef struct {
     uint32_t magic;
     uint32_t version;
     uint32_t phase;
-    float lpL;
-    float lpR;
+    float lp1L;
+    float lp2L;
+    float hp1L;
+    float hp2L;
+    float lp1R;
+    float lp2R;
+    float hp1R;
+    float hp2R;
     float ampToneL;
     float ampToneR;
     float sqSlew;
@@ -100,9 +105,16 @@ HM_INLINE float hm_absf(float x)
 HM_ALWAYS_INLINE(hm_clampf)
 HM_INLINE float hm_clampf(float x, float lo, float hi)
 {
-    if (x < lo) return lo;
-    if (x > hi) return hi;
+    if (!(x >= lo)) return lo;
+    if (!(x <= hi)) return hi;
     return x;
+}
+
+HM_ALWAYS_INLINE(hm_param_f)
+HM_INLINE float hm_param_f(float raw, float def, float lo, float hi)
+{
+    if (!(raw >= 0.0f && raw <= 100.0f)) return def;
+    return hm_clampf(raw, lo, hi);
 }
 
 HM_ALWAYS_INLINE(hm_fw)
@@ -145,16 +157,23 @@ HM_INLINE void hm_init_state(HmState *st)
     st->magic    = HM_MAGIC;
     st->version  = HM_VERSION;
     st->phase    = 0u;
-    st->lpL      = 0.0f;
-    st->lpR      = 0.0f;
+    st->lp1L     = 0.0f;
+    st->lp2L     = 0.0f;
+    st->hp1L     = 0.0f;
+    st->hp2L     = 0.0f;
+    st->lp1R     = 0.0f;
+    st->lp2R     = 0.0f;
+    st->hp1R     = 0.0f;
+    st->hp2R     = 0.0f;
     st->ampToneL = 0.0f;
     st->ampToneR = 0.0f;
     st->sqSlew   = 1.0f;
-    st->depth    = 0.75f * HARMMONK_DEPTH_DEFAULT_NORM;
+    float invD   = 1.0f - HARMMONK_DEPTH_DEFAULT_NORM;
+    st->depth    = 0.90f * (1.0f - invD * invD);
     st->mix      = HARMMONK_MIX_DEFAULT_NORM;
     st->level    = HARMMONK_LEVEL_DEFAULT_NORM;
-    st->gXover   = 0.075f;
-    st->gAmpTone = 0.65f;
+    st->gXover   = 0.045f;
+    st->gAmpTone = 1.0f;
 }
 
 void HM_AUDIO_FUNC(unsigned int *ctx)
@@ -167,41 +186,53 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
     unsigned int *magicDst = (unsigned int *)(uintptr_t)(*(unsigned int *)(uintptr_t)ctx[11]);
     *magicDst = *magicSrc;
 
+    /* Effect bypass / uninitialized guard (standard on MS-70CDR) */
+    if (params[0] < 0.5f) return;
+
     volatile unsigned int *desc = (volatile unsigned int *)(uintptr_t)ctx[3];
     if (!desc) return;
 
     uintptr_t base = (uintptr_t)desc[0];
     uintptr_t end  = (uintptr_t)desc[1];
-    unsigned int span = desc[2];
 
-    if (base == 0u || end <= base) return;
-    if ((base & 3u) != 0u || (end & 3u) != 0u || (span & 3u) != 0u) return;
-    if ((end - base) < sizeof(HmState) || span < (end - base)) return;
+    if (base == 0u || (base & 3u) != 0u || (end & 3u) != 0u) return;
+    if (end <= base + sizeof(HmState)) return;
 
     HmState *st = (HmState *)(end - sizeof(HmState));
     if (st->magic != HM_MAGIC || st->version != HM_VERSION) {
         hm_init_state(st);
     }
 
-    /* Read parameters (params[5 + idx] holds raw = knob_int / 100.0f) */
-    float speedKnob   = hm_clampf(params[HARMMONK_SPEED_SLOT], 0.0f, 1.0f);
-    float targetDepth = 0.75f * hm_clampf(params[HARMMONK_DEPTH_SLOT], 0.0f, 1.0f);
-    float targetMix   = hm_clampf(params[HARMMONK_MIX_SLOT], 0.0f, 1.0f);
-    int   mode        = (int)(params[HARMMONK_MODE_SLOT] * 100.0f + 0.5f);
-    int   wave        = (int)(params[HARMMONK_WAVE_SLOT] * 100.0f + 0.5f);
-    int   syncIdx     = (int)(params[HARMMONK_SYNC_SLOT] * 100.0f + 0.5f);
-    float targetLevel = hm_clampf(params[HARMMONK_LEVEL_SLOT], 0.0f, 1.5f);
-    float toneKnob    = hm_clampf(params[HARMMONK_TONE_SLOT], 0.0f, 1.0f);
+    /* Read parameters (NaN-safe; params[5 + idx] holds raw = knob_int / 100.0f) */
+    float speedKnob   = hm_param_f(params[HARMMONK_SPEED_SLOT], HARMMONK_SPEED_DEFAULT_NORM, 0.0f, 1.0f);
+    float depthKnob   = hm_param_f(params[HARMMONK_DEPTH_SLOT], HARMMONK_DEPTH_DEFAULT_NORM, 0.0f, 1.0f);
+    float invD        = 1.0f - depthKnob;
+    float targetDepth = 0.90f * (1.0f - invD * invD);
+    float targetMix   = hm_param_f(params[HARMMONK_MIX_SLOT], HARMMONK_MIX_DEFAULT_NORM, 0.0f, 1.0f);
+    float rawMode     = params[HARMMONK_MODE_SLOT];
+    int   mode        = (!(rawMode >= 0.0f && rawMode <= 100.0f))
+                        ? HARMMONK_MODE_UI_DEFAULT
+                        : ((rawMode > 0.005f) ? 1 : 0);
+    float rawWave     = params[HARMMONK_WAVE_SLOT];
+    int   wave        = (!(rawWave >= 0.0f && rawWave <= 100.0f))
+                        ? HARMMONK_WAVE_UI_DEFAULT
+                        : (int)(rawWave * 100.0f + 0.5f);
+    float rawSync     = params[HARMMONK_SYNC_SLOT];
+    int   syncIdx     = (!(rawSync >= 0.0f && rawSync <= 100.0f))
+                        ? HARMMONK_SYNC_UI_DEFAULT
+                        : (int)(rawSync * 100.0f + 0.5f);
+    float rawLevel    = hm_param_f(params[HARMMONK_LEVEL_SLOT], HARMMONK_LEVEL_DEFAULT_NORM, 0.0f, 1.5f);
+    float targetLevel = (rawLevel > 1.0f) ? (1.0f + 2.0f * (rawLevel - 1.0f)) : rawLevel;
+    float toneKnob    = hm_param_f(params[HARMMONK_TONE_SLOT], HARMMONK_TONE_DEFAULT_NORM, 0.0f, 1.0f);
 
-    if (mode < 0) mode = 0; else if (mode > 1) mode = 1;
     if (wave < 0) wave = 0; else if (wave > 2) wave = 2;
     if (syncIdx < 0) syncIdx = 0; else if (syncIdx > 9) syncIdx = 9;
 
     /* Compute LFO frequency in Hz */
     float freqHz;
     if (syncIdx == 0) {
-        /* Free rate: 0.40 Hz to 9.00 Hz (75% of 12 Hz max, quadratic curve) */
-        freqHz = 0.40f + 8.60f * (speedKnob * speedKnob);
+        /* EA/Diamond Tremolo rate: 0.50 Hz to 8.50 Hz (Speed=45 -> 2.12 Hz) */
+        freqHz = 0.50f + 8.00f * (speedKnob * speedKnob);
     } else {
         float bpm = hm_pedal_bpm(hm_fw());
         freqHz = bpm * hm_sync_hz_per_bpm[syncIdx];
@@ -210,21 +241,27 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
     /* 2^32 / 44100 = 97391.5483f; signed int32_t uses hardware SPTRUNC (no __c6xabi_fixfu) */
     uint32_t phaseInc = (uint32_t)(int32_t)(freqHz * 97391.5483f);
 
-    /* Crossover frequency ~250 Hz .. 1200 Hz (exponential-like curve):
-     * w = 2*pi*fc/44100 in [0.0356, 0.171], g = w - 0.5*w*w */
-    float fc = 250.0f + 950.0f * (toneKnob * toneKnob);
+    /* Guitar-focused LR2 crossover: ~180 Hz .. 750 Hz (default ~322 Hz at Tone=50)
+     * w = 2*pi*fc/44100, g = w - 0.5*w*w */
+    float fc = 180.0f + 570.0f * (toneKnob * toneKnob);
     float w  = fc * 0.00014247586f; /* 2*pi / 44100 */
     float targetGXover = w - 0.5f * w * w;
     st->gXover += 0.05f * (targetGXover - st->gXover);
 
-    /* Amp mode gentle LPF: ~1800 Hz at Tone=0 up to ~16 kHz (nearly open) at Tone=1 */
-    float targetGAmp = 0.22f + 0.68f * (toneKnob * toneKnob);
+    /* Amp mode Tone: 100% open/transparent for Tone >= 50, gentle warmth below 50 */
+    float targetGAmp = (toneKnob < 0.5f) ? (0.35f + 1.30f * toneKnob) : 1.0f;
     st->gAmpTone += 0.05f * (targetGAmp - st->gAmpTone);
 
     /* Load state into locals for SPLOOP */
     uint32_t phase    = st->phase;
-    float lpL         = st->lpL;
-    float lpR         = st->lpR;
+    float lp1L        = st->lp1L;
+    float lp2L        = st->lp2L;
+    float hp1L        = st->hp1L;
+    float hp2L        = st->hp2L;
+    float lp1R        = st->lp1R;
+    float lp2R        = st->lp2R;
+    float hp1R        = st->hp1R;
+    float hp2R        = st->hp2R;
     float ampToneL    = st->ampToneL;
     float ampToneR    = st->ampToneR;
     float sqSlew      = st->sqSlew;
@@ -257,28 +294,41 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
         /* Triangle in [-1, 1] */
         float lfoTri = 1.0f - 2.0f * at;
 
-        /* Soft-slewed Square (~150 Hz 1-pole LPF) */
+        /* Soft-slewed Square (~3 ms anti-click edge) */
         float sqTarget = (t >= 0.0f) ? 1.0f : -1.0f;
-        sqSlew += 0.02114f * (sqTarget - sqSlew);
+        sqSlew += 0.045f * (sqTarget - sqSlew);
 
         float lfo = wSine * lfoSine + wTri * lfoTri + wSq * sqSlew;
 
-        /* 180-deg phase-opposed gains for Harmonic mode; gLow also used for Amp */
-        float gLow  = 1.0f - depth * (0.5f + 0.5f * lfo);
-        float gHigh = 1.0f - depth * (0.5f - 0.5f * lfo);
+        /* EA/Diamond optical depth: organic JFET bias curve on Sine; peak gain strictly 1.0f */
+        float uBase = 0.5f + 0.5f * lfo;
+        float uSine = uBase * (0.55f + 0.45f * uBase);
+        float u     = wSine * uSine + (1.0f - wSine) * uBase;
+        float gLow  = (1.0f - depth) + depth * u;
+        float gHigh = (1.0f - depth) + depth * (1.0f - u);
 
         float inL = fxBuf[i];
         float inR = fxBuf[i + HM_BLOCK];
 
-        /* Complementary 1st-order LPF/HPF split (exact phase sum: lp + hp == in) */
-        lpL += gXover * (inL - lpL);
-        lpR += gXover * (inR - lpR);
-        float hpL = inL - lpL;
-        float hpR = inR - lpR;
-        float harmL = lpL * gLow + hpL * gHigh;
-        float harmR = lpR * gLow + hpR * gHigh;
+        /* 2nd-order Linkwitz-Riley (LR2, 12 dB/oct) crossover; inverted hp sums flat */
+        lp1L += gXover * (inL - lp1L);
+        lp2L += gXover * (lp1L - lp2L);
+        float h1L = inL - hp1L;
+        hp1L += gXover * h1L;
+        float h2L = h1L - hp2L;
+        hp2L += gXover * h2L;
 
-        /* Amplitude mode with gentle Tone LPF */
+        lp1R += gXover * (inR - lp1R);
+        lp2R += gXover * (lp1R - lp2R);
+        float h1R = inR - hp1R;
+        hp1R += gXover * h1R;
+        float h2R = h1R - hp2R;
+        hp2R += gXover * h2R;
+
+        float harmL = lp2L * gLow - h2L * gHigh;
+        float harmR = lp2R * gLow - h2R * gHigh;
+
+        /* Pure Amp mode: unity-peak volume modulation, transparent Tone >= 50 */
         float ampRawL = inL * gLow;
         float ampRawR = inR * gLow;
         ampToneL += gAmpTone * (ampRawL - ampToneL);
@@ -294,8 +344,14 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
     }
 
     st->phase    = phase;
-    st->lpL      = lpL;
-    st->lpR      = lpR;
+    st->lp1L     = lp1L;
+    st->lp2L     = lp2L;
+    st->hp1L     = hp1L;
+    st->hp2L     = hp2L;
+    st->lp1R     = lp1R;
+    st->lp2R     = lp2R;
+    st->hp1R     = hp1R;
+    st->hp2R     = hp2R;
     st->ampToneL = ampToneL;
     st->ampToneR = ampToneR;
     st->sqSlew   = sqSlew;
