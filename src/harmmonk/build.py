@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -80,7 +81,9 @@ def main() -> None:
     )
     link(cfg)
     obj.unlink(missing_ok=True)
-    print(f"\n[harmmonk] done -> {out_zdl}")
+    out_png = out_zdl.with_suffix(".png")
+    shutil.copyfile(HERE / "screen.png", out_png)
+    print(f"\n[harmmonk] done -> {out_zdl} (+ {out_png.name})")
 
 
 if __name__ == "__main__":

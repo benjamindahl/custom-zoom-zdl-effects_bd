@@ -3,15 +3,15 @@
 Harmonic & Amplitude Tremolo for the Zoom MS-70CDR (and G1on / MS-50G / MS-60B), modeled after the Jam Pedals Harmonious Monk with Tempo Sync.
 
 - **Category / ID**: `MOD` (`gid = 6`), `fxid = 524` (`0x020C`), `dsp_cost = 25`
-- **Output**: `dist/HarmMonk.ZDL`
+- **Output**: `dist/HarmMonk.ZDL` (6723 B) & `dist/HarmMonk.png` (489 B)
 
-## Controls (3 Pages × 3 Knobs)
+## Controls (8 Knobs across 3 Pages)
 
 | Page | Knob 1 | Knob 2 | Knob 3 |
 |------|--------|--------|--------|
-| **1 (Core Monk)** | **Depth** (`0..100`, def `65`) | **Speed** (`0..100`, def `45`, ~0.4–12 Hz) | **Mode** (`Harm` / `Amp`, def `Harm`) |
-| **2 (Mix & Shape)** | **Mix** (`0..100`, def `100`) | **Level** (`0..150`, def `100` = unity) | **Wave** (`Sine` / `Tri` / `Sq`, def `Sine`) |
-| **3 (Tempo & Tone)** | **Sync** (`Off`, `1/1`..`1/16`, def `Off`) | **Tempo** (`Pedal`, `40..250` BPM, def `Pedal`) | **Tone** (`0..100`, def `50`) |
+| **1 (Core Monk)** | **Speed** (`0..100`, def `45`, `0.40–9.00 Hz`) | **Depth** (`0..100`, def `65`, max `75%`) | **Mix** (`0..100`, def `100`) |
+| **2 (Mode & Sync)** | **Mode** (`Harm` / `Amp`, def `Harm`) | **Wave** (`Sine` / `Tri` / `Sq`, def `Sine`) | **Sync** (`Off`, `1/1`..`1/16`, def `Off`) |
+| **3 (Output & Tone)** | **Level** (`0..150`, def `100` = unity) | **Tone** (`0..100`, def `50`) | — |
 
 ## Dokumentation
 

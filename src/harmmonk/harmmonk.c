@@ -25,14 +25,15 @@
 #ifdef __TI_COMPILER_VERSION__
 #define HM_DO_PRAGMA(x) _Pragma(#x)
 #define HM_EXPAND_PRAGMA(x) HM_DO_PRAGMA(x)
+#define HM_ALWAYS_INLINE(func) HM_EXPAND_PRAGMA(FUNC_ALWAYS_INLINE(func))
 HM_EXPAND_PRAGMA(CODE_SECTION(HM_AUDIO_FUNC, ".audio"))
 HM_EXPAND_PRAGMA(FUNC_INTERRUPT_THRESHOLD(HM_AUDIO_FUNC, 1))
 HM_EXPAND_PRAGMA(CODE_SECTION(GetString_HmMode, ".text"))
 HM_EXPAND_PRAGMA(CODE_SECTION(GetString_HmWave, ".text"))
 HM_EXPAND_PRAGMA(CODE_SECTION(GetString_HmSync, ".text"))
-HM_EXPAND_PRAGMA(CODE_SECTION(GetString_HmTempo, ".text"))
 #define HM_INLINE static inline
 #else
+#define HM_ALWAYS_INLINE(func)
 #define HM_INLINE static inline
 #endif
 
@@ -90,11 +91,13 @@ typedef struct {
     float gAmpTone;
 } HmState;
 
+HM_ALWAYS_INLINE(hm_absf)
 HM_INLINE float hm_absf(float x)
 {
     return x < 0.0f ? -x : x;
 }
 
+HM_ALWAYS_INLINE(hm_clampf)
 HM_INLINE float hm_clampf(float x, float lo, float hi)
 {
     if (x < lo) return lo;
@@ -102,6 +105,7 @@ HM_INLINE float hm_clampf(float x, float lo, float hi)
     return x;
 }
 
+HM_ALWAYS_INLINE(hm_fw)
 HM_INLINE const uint32_t *hm_fw(void)
 {
 #ifdef __TI_COMPILER_VERSION__
@@ -121,6 +125,7 @@ HM_INLINE const uint32_t *hm_fw(void)
 #endif
 }
 
+HM_ALWAYS_INLINE(hm_pedal_bpm)
 HM_INLINE float hm_pedal_bpm(const uint32_t *t)
 {
 #ifdef __TI_COMPILER_VERSION__
@@ -134,6 +139,7 @@ HM_INLINE float hm_pedal_bpm(const uint32_t *t)
 #endif
 }
 
+HM_ALWAYS_INLINE(hm_init_state)
 HM_INLINE void hm_init_state(HmState *st)
 {
     st->magic    = HM_MAGIC;
@@ -144,7 +150,7 @@ HM_INLINE void hm_init_state(HmState *st)
     st->ampToneL = 0.0f;
     st->ampToneR = 0.0f;
     st->sqSlew   = 1.0f;
-    st->depth    = HARMMONK_DEPTH_DEFAULT_NORM;
+    st->depth    = 0.75f * HARMMONK_DEPTH_DEFAULT_NORM;
     st->mix      = HARMMONK_MIX_DEFAULT_NORM;
     st->level    = HARMMONK_LEVEL_DEFAULT_NORM;
     st->gXover   = 0.075f;
@@ -178,14 +184,13 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
     }
 
     /* Read parameters (params[5 + idx] holds raw = knob_int / 100.0f) */
-    float targetDepth = hm_clampf(params[HARMMONK_DEPTH_SLOT], 0.0f, 1.0f);
     float speedKnob   = hm_clampf(params[HARMMONK_SPEED_SLOT], 0.0f, 1.0f);
-    int   mode        = (int)(params[HARMMONK_MODE_SLOT] * 100.0f + 0.5f);
+    float targetDepth = 0.75f * hm_clampf(params[HARMMONK_DEPTH_SLOT], 0.0f, 1.0f);
     float targetMix   = hm_clampf(params[HARMMONK_MIX_SLOT], 0.0f, 1.0f);
-    float targetLevel = hm_clampf(params[HARMMONK_LEVEL_SLOT], 0.0f, 1.5f);
+    int   mode        = (int)(params[HARMMONK_MODE_SLOT] * 100.0f + 0.5f);
     int   wave        = (int)(params[HARMMONK_WAVE_SLOT] * 100.0f + 0.5f);
     int   syncIdx     = (int)(params[HARMMONK_SYNC_SLOT] * 100.0f + 0.5f);
-    int   tempoKnob   = (int)(params[HARMMONK_TEMPO_SLOT] * 100.0f + 0.5f);
+    float targetLevel = hm_clampf(params[HARMMONK_LEVEL_SLOT], 0.0f, 1.5f);
     float toneKnob    = hm_clampf(params[HARMMONK_TONE_SLOT], 0.0f, 1.0f);
 
     if (mode < 0) mode = 0; else if (mode > 1) mode = 1;
@@ -195,23 +200,15 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
     /* Compute LFO frequency in Hz */
     float freqHz;
     if (syncIdx == 0) {
-        /* Free rate: ~0.4 Hz to 12.0 Hz (quadratic curve) */
-        freqHz = 0.4f + 11.6f * (speedKnob * speedKnob);
+        /* Free rate: 0.40 Hz to 9.00 Hz (75% of 12 Hz max, quadratic curve) */
+        freqHz = 0.40f + 8.60f * (speedKnob * speedKnob);
     } else {
-        float bpm;
-        if (tempoKnob <= 0) {
-            bpm = hm_pedal_bpm(hm_fw());
-        } else {
-            int b = 39 + tempoKnob;
-            if (b < 40) b = 40;
-            if (b > 250) b = 250;
-            bpm = (float)b;
-        }
+        float bpm = hm_pedal_bpm(hm_fw());
         freqHz = bpm * hm_sync_hz_per_bpm[syncIdx];
     }
 
-    /* 2^32 / 44100 = 97391.5483f */
-    uint32_t phaseInc = (uint32_t)(freqHz * 97391.5483f);
+    /* 2^32 / 44100 = 97391.5483f; signed int32_t uses hardware SPTRUNC (no __c6xabi_fixfu) */
+    uint32_t phaseInc = (uint32_t)(int32_t)(freqHz * 97391.5483f);
 
     /* Crossover frequency ~250 Hz .. 1200 Hz (exponential-like curve):
      * w = 2*pi*fc/44100 in [0.0356, 0.171], g = w - 0.5*w*w */
@@ -335,6 +332,7 @@ static const uint8_t hm_sync_names[10 * 5] = {
     '1','/','1','6', 0,
 };
 
+HM_ALWAYS_INLINE(hm_name)
 HM_INLINE int hm_name(const uint8_t *tab, unsigned int last, unsigned int v, char *s)
 {
     const uint8_t *p = &tab[5u * (v > last ? last : v)];
@@ -361,26 +359,4 @@ int GetString_HmWave(unsigned int v, char *s)
 int GetString_HmSync(unsigned int v, char *s)
 {
     return hm_name(hm_sync_names, 9u, v, s);
-}
-
-int GetString_HmTempo(unsigned int v, char *s)
-{
-    unsigned int bpm, h = 0u, t = 0u;
-    int n = 0;
-    if (v == 0u) {
-        s[0] = 'P'; s[1] = 'e'; s[2] = 'd'; s[3] = 'a'; s[4] = 'l'; s[5] = 0;
-        return 5;
-    }
-    bpm = 39u + v;
-    if (bpm >= 200u) { bpm -= 200u; h = 2u; }
-    else if (bpm >= 100u) { bpm -= 100u; h = 1u; }
-    if (bpm >= 80u) { bpm -= 80u; t += 8u; }
-    if (bpm >= 40u) { bpm -= 40u; t += 4u; }
-    if (bpm >= 20u) { bpm -= 20u; t += 2u; }
-    if (bpm >= 10u) { bpm -= 10u; t += 1u; }
-    if (h) s[n++] = (char)('0' + h);
-    s[n++] = (char)('0' + t);
-    s[n++] = (char)('0' + bpm);
-    s[n] = 0;
-    return n;
 }
