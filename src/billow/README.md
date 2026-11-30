@@ -13,9 +13,9 @@ Harmonic & Amplitude Stereo Tremolo for the Zoom MS-70CDR (and G1on / MS-50G / M
 | **2 (Mode & Sync)** | **Mode** (`Harm` / `Amp`, def `Harm`) | **Wave** (`Sine` / `Tri` / `Sq` / `Ramp` / `Bump`, def `Sine`) | **Sync** (`Off`, `1/1`..`1/16`, def `Off`) |
 | **3 (Output & Stereo)** | **Level** (`0..150`, def `128`, `100` = unity, `150` = +6 dB) | **Tone** (`0..100`, def `50`) | **Pan** (`0..100`, def `0` = dual-mono, `100` = 180° stereo) |
 
-## Dokumentation
+## Documentation
 
-- Ausführliche Dokumentation / Technical Documentation: [Deutsch (BILLOW-DOKUMENTATION.md)](../../docs/BILLOW-DOKUMENTATION.md) | [English (BILLOW-DOCUMENTATION.md)](../../docs/BILLOW-DOCUMENTATION.md)
+- Technical Documentation: [English (BILLOW-DOCUMENTATION.md)](../../docs/BILLOW-DOCUMENTATION.md) | [Deutsch (BILLOW-DOKUMENTATION.md)](../../docs/BILLOW-DOKUMENTATION.md)
 
 ## Build
 
