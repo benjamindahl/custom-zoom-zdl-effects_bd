@@ -1,0 +1,30 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# C / TI DSP build intermediates
+*.obj
+*.o
+*.out
+*.elf
+*.map
+*.lst
+
+# Editors / IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
