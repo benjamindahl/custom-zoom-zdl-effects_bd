@@ -1,17 +1,17 @@
 {
-  "effect_name": "HarmMonk",
+  "effect_name": "Billow",
   "dsp_cost": 25,
-  "comment": "Harmonic & Amplitude Tremolo modeled after the Jam Pedals Harmonious Monk, with Tempo Sync. Harmonic mode splits stereo L/R with a complementary LPF/HPF crossover and modulates low and high bands 180 degrees out of phase; Amplitude mode modulates full-band.",
+  "comment": "Billow -- Harmonic & Amplitude Tremolo with Tempo Sync. Harmonic mode splits stereo L/R with a complementary LR2 crossover + depth^2 all-pass vibe sweep; Amplitude mode modulates full-band.",
 
-  "audio_func_name": "Fx_MOD_HarmMonk",
+  "audio_func_name": "Fx_MOD_Billow",
 
   "gid": 6,
-  "gid_comment": "0x06 = MOD (modulation category on MS-70CDR). SONAME prefix ZDL_MOD_, audio function Fx_MOD_HarmMonk.",
+  "gid_comment": "0x06 = MOD (modulation category on MS-70CDR). SONAME prefix ZDL_MOD_, audio function Fx_MOD_Billow.",
 
   "fxid": 524,
   "fxid_comment": "0x020C. Unused under 1023 (Floppy is 522, DrumBox is 520). Patches store it: never change after release.",
 
-  "fxid_version": "1.05",
+  "fxid_version": "1.09",
   "flags_byte": 1,
 
   "params": [

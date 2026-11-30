@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Build HarmMonk.ZDL from harmmonk.c + manifest.json + screen.py.
+"""Build Billow.ZDL from billow.c + manifest.json + screen.py.
 
 Usage:
-  python -B build.py            # full build -> ../../dist/HarmMonk.ZDL (auto-bumps fxid_version)
+  python -B build.py            # full build -> ../../dist/Billow.ZDL (auto-bumps fxid_version)
   python -B build.py --no-bump  # full build without bumping fxid_version
-  python -B build.py --headers  # only regenerate harmmonk_params.h (no TI needed)
+  python -B build.py --headers  # only regenerate billow_params.h (no TI needed)
   python -B build.py --nop      # smoke build: UI only, DSP replaced by NOP
   python -B build.py --no-init  # without the materializing _init (bisect only)
   python -B build.py --out P    # write the ZDL to P instead
@@ -52,10 +52,10 @@ def main() -> None:
         manifest_path.write_text(
             re.sub(r'("fxid_version"\s*:\s*)"[^"]*"', rf'\g<1>"{new_ver}"', manifest_text, count=1)
         )
-        print(f"[harmmonk] version {old_ver} -> {new_ver}")
+        print(f"[billow] version {old_ver} -> {new_ver}")
 
-    write_param_header(manifest, HERE / "harmmonk_params.h", "HARMMONK")
-    print("[harmmonk] headers regenerated")
+    write_param_header(manifest, HERE / "billow_params.h", "BILLOW")
+    print("[billow] headers regenerated")
     if "--headers" in args:
         return
 
@@ -68,13 +68,13 @@ def main() -> None:
         manifest["audio_func_name"] = f"Fx_{GID_PREFIX[manifest['gid']]}_{manifest['effect_name']}"
         defines.append(f"HM_AUDIO_FUNC={manifest['audio_func_name']}")
 
-    obj = HERE / "harmmonk.obj"
+    obj = HERE / "billow.obj"
     out_zdl = PROJECT / "dist" / f"{manifest['effect_name']}.ZDL"
     if "--out" in sys.argv:
         out_zdl = Path(sys.argv[sys.argv.index("--out") + 1]).resolve()
     out_zdl.parent.mkdir(parents=True, exist_ok=True)
 
-    compile_c(HERE / "harmmonk.c", obj, defines=defines, space=0)
+    compile_c(HERE / "billow.c", obj, defines=defines, space=0)
 
     cfg = LinkerConfig(
         effect_name=manifest["effect_name"],
@@ -87,8 +87,8 @@ def main() -> None:
         fxid_version=manifest.get("fxid_version", "1.00").encode("ascii"),
         flags_byte=manifest.get("flags_byte", 0x01),
         screen_image=encode_rle(draw()),
-        knob_positions=[(i + 2, x, y) for i, (x, y) in enumerate(KNOB_SLOTS)],
-        knob_bitmap=(1, 1, 11, bytes(11)),
+        knob_positions=KNOB_SLOTS,
+        knob_bitmap=None,
         audio_nop=manifest.get("audio_nop", False) or "--nop" in args,
         dsp_cost=manifest.get("dsp_cost", 25.0),
         **{
@@ -104,7 +104,7 @@ def main() -> None:
     obj.unlink(missing_ok=True)
     out_png = out_zdl.with_suffix(".png")
     shutil.copyfile(HERE / "screen.png", out_png)
-    print(f"\n[harmmonk] done -> {out_zdl} (+ {out_png.name})")
+    print(f"\n[billow] done -> {out_zdl} (+ {out_png.name})")
 
 
 if __name__ == "__main__":

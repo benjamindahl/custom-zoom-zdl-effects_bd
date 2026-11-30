@@ -1,6 +1,6 @@
-# HarmMonk — Technical Documentation (Approach & Implementation)
+# Billow — Technical Documentation (Approach & Implementation)
 
-**HarmMonk** is a custom stereo **Harmonic & Amplitude Tremolo** effect in Zoom `.ZDL` format for the **Zoom MS-70CDR** (as well as compatible pedals such as the MS-50G, MS-60B, and G1on/G1Xon/B1on/B1Xon). It is modeled after the **Jam Pedals Harmonious Monk**, extended with a **Tempo Sync** system featuring 9 musical note divisions and automatic detection of the pedal's internal tempo.
+**Billow** is a custom stereo **Harmonic & Amplitude Tremolo** effect in Zoom `.ZDL` format for the **Zoom MS-70CDR** (as well as compatible pedals such as the MS-50G, MS-60B, and G1on/G1Xon/B1on/B1Xon). It is modeled after the **Jam Pedals Harmonious Monk**, extended with a **Tempo Sync** system featuring 9 musical note divisions and automatic detection of the pedal's internal tempo.
 
 ---
 
@@ -24,7 +24,7 @@ Zoom `.ZDL` files are dynamically linked ELF shared libraries targeting the **Te
 ### 2.1 DSP Architecture & Audio Callback
 - **Sample rate & block size**: `44100 Hz`, processed in blocks of `HM_BLOCK = 8` samples per channel.
 - **Buffer layout**: `ctx[5]` points to `float *fxBuf` containing 16 floats: `fxBuf[0..7]` = Left channel (L), `fxBuf[8..15]` = Right channel (R).
-- **Magic Shuttle**: On *every* call to `Fx_MOD_HarmMonk(unsigned int *ctx)`, the Zoom firmware requires copying the magic value:
+- **Magic Shuttle**: On *every* call to `Fx_MOD_Billow(unsigned int *ctx)`, the Zoom firmware requires copying the magic value:
   ```c
   unsigned int *magicSrc = (unsigned int *)(uintptr_t)ctx[12];
   unsigned int *magicDst = (unsigned int *)(uintptr_t)(*(unsigned int *)(uintptr_t)ctx[11]);
@@ -36,19 +36,19 @@ Zoom `.ZDL` files are dynamically linked ELF shared libraries targeting the **Te
 - **Arena layout & safety checks**:
   `volatile unsigned int *desc = (volatile unsigned int *)(uintptr_t)ctx[3];` provides `base = desc[0]` and `end = desc[1]`.
   `HmState` is placed at the end of the arena (`(HmState *)(end - sizeof(HmState))`), after validating active bypass (`params[0] >= 0.5f`), non-null pointers, 4-byte alignment (`& 3u == 0`), and sufficient arena size (`end > base + sizeof(HmState)`).
-- **Magic & version initialization**: On the first call (or after an effect swap), `st->magic != HM_MAGIC` (`0x484D4F4B` = `'HMOK'`) or `st->version != HM_VERSION` (`3u`) triggers `hm_init_state(st)` to initialize all fields cleanly.
+- **Magic & version initialization**: On the first call (or after an effect swap), `st->magic != HM_MAGIC` (`0x484D4F4B` = `'BLOW'`) or `st->version != HM_VERSION` (`3u`) triggers `hm_init_state(st)` to initialize all fields cleanly.
 
 ### 2.3 Forbidden Operations & Real-Time Rules (`SPLOOP`)
 - **No `libm`, no `double`**: All math uses `float` (`32-bit`) or `int32_t`/`uint32_t` exclusively, because `libm` functions (`sinf`, `expf`, `tanf`) are not available in the ZDL runtime linker and `double` precision wastes cycles on the C674x.
 - **No integer or float division in audio/UI code**: Divisions are replaced by precomputed reciprocals (multiplication) or compare-and-subtract, since the C674x lacks a hardware divide instruction and compiler runtime helpers (`__c6xabi_divf`, etc.) can disable interrupts or be absent in firmware.
 - **Interruptible pipeline (`SPLOOP`)**:
-  Using `#pragma FUNC_INTERRUPT_THRESHOLD(Fx_MOD_HarmMonk, 1)` (under `__TI_COMPILER_VERSION__`) and a completely **branch-free 8-sample inner loop**, `cl6x --opt_level=2 --opt_for_space=3` generates an interruptible software-pipelined loop (`SPLOOP`) with no `DINT`/`RINT`.
+  Using `#pragma FUNC_INTERRUPT_THRESHOLD(Fx_MOD_Billow, 1)` (under `__TI_COMPILER_VERSION__`) and a completely **branch-free 8-sample inner loop**, `cl6x --opt_level=2 --opt_for_space=3` generates an interruptible software-pipelined loop (`SPLOOP`) with no `DINT`/`RINT`.
 - **`GetString_*` callbacks in `.text`**: UI string callbacks live explicitly in `.text` (`CODE_SECTION(..., ".text")`) and contain no function calls, no loops, and no divisions.
 
 ### 2.4 Size & Initialization Constraints
-- **Flash limit**: `.text + .const + .fardata <= 30,104` bytes (HarmMonk stays well under this limit; `dsp_cost = 25.0`).
+- **Flash limit**: `.text + .const + .fardata <= 30,104` bytes (Billow stays well under this limit; `dsp_cost = 25.0`).
 - **Parameter materialization on load (`materialize_init` & `init_param_setup`)**:
-  `src/harmmonk/build.py` enables `link_common()` (`materialize_init=True, init_param_setup=True`) along with `init_call_loop=True`, `drop_ti_abs_symbols=True`, `dynamic_entries=17`, and `anon_edit_syms=True`. This ensures the generated `_init` routine calls `ctx[34](params, zeros, 52)` and all 8 knob edit handlers on patch load, so saved patch values reach `params[]` immediately.
+  `src/billow/build.py` enables `link_common()` (`materialize_init=True, init_param_setup=True`) along with `init_call_loop=True`, `drop_ti_abs_symbols=True`, `dynamic_entries=17`, and `anon_edit_syms=True`. This ensures the generated `_init` routine calls `ctx[34](params, zeros, 52)` and all 8 knob edit handlers on patch load, so saved patch values reach `params[]` immediately.
 
 ---
 
@@ -66,15 +66,15 @@ Zoom `.ZDL` files are dynamically linked ELF shared libraries targeting the **Te
 │   ├── init_call_loop.asm          # Compact loop for knob handlers in _init
 │   └── own_handlers.asm            # Shared edit-handler body for knobs
 ├── dist/
-│   ├── HarmMonk.ZDL                # Linked effect binary (8787 B, v1.05)
-│   └── HarmMonk.png                # Copied 128x64 cover bitmap (489 B)
+│   ├── Billow.ZDL                # Linked effect binary (8723 B, v1.09)
+│   └── Billow.png                # Copied 128x64 cover bitmap
 ├── docs/
-│   ├── HARMMONK-DOCUMENTATION.md   # English technical documentation (this file)
-│   └── HARMMONK-DOKUMENTATION.md   # German technical documentation
-└── src/harmmonk/
+│   ├── BILLOW-DOCUMENTATION.md   # English technical documentation (this file)
+│   └── BILLOW-DOKUMENTATION.md   # German technical documentation
+└── src/billow/
     ├── manifest.json               # Effect metadata, IDs & 8 parameter definitions
-    ├── harmmonk_params.h           # Auto-generated C defines (slots 5..12)
-    ├── harmmonk.c                  # C99 DSP implementation & GetString_* callbacks
+    ├── billow_params.h           # Auto-generated C defines (slots 5..12)
+    ├── billow.c                  # C99 DSP implementation & GetString_* callbacks
     ├── screen.py                   # Generator & checker for the 128x64 effect icon
     ├── screen.png                  # Rendered 1-bpp bitmap (RLE: 524 B)
     ├── build.py                    # Build script for headers, compile, ZDL link & PNG
@@ -82,11 +82,11 @@ Zoom `.ZDL` files are dynamically linked ELF shared libraries targeting the **Te
 ```
 
 **Build pipeline data flow**:
-1. `src/harmmonk/manifest.json` defines `effect_name: "HarmMonk"`, `gid: 6` (`0x06` = `MOD`, `audio_func_name: "Fx_MOD_HarmMonk"`), `fxid: 524` (`0x020C`, unused under `1023`), `dsp_cost: 25`, and all 8 parameters.
-2. `build/manifest_params.py` (`write_param_header`) generates `src/harmmonk/harmmonk_params.h` with `HARMMONK_<NAME>_SLOT` (`5..12`), UI bounds, and `DEFAULT_NORM` values.
-3. `src/harmmonk/screen.py` loads `screen.png`, validates the clear knob slots (`KNOB_SLOTS`), and produces the RLE-compressed 128×64 image via `encode_rle(draw())`.
-4. `build/zdl_build.py` (`compile_c(..., space=3)`) compiles `harmmonk.c` with `cl6x` (`--c99 --opt_level=2 --opt_for_space=3 --disable_push_pop -mv6740 --abi=eabi --mem_model:data=far`).
-5. `build/linker.py` (`link(cfg)`) links the object file, screen RLE, parameter descriptors, and `.init` stubs into `dist/HarmMonk.ZDL`; `build.py` then copies `src/harmmonk/screen.png` to `dist/HarmMonk.png`.
+1. `src/billow/manifest.json` defines `effect_name: "Billow"`, `gid: 6` (`0x06` = `MOD`, `audio_func_name: "Fx_MOD_Billow"`), `fxid: 524` (`0x020C`, unused under `1023`), `dsp_cost: 25`, and all 8 parameters.
+2. `build/manifest_params.py` (`write_param_header`) generates `src/billow/billow_params.h` with `BILLOW_<NAME>_SLOT` (`5..12`), UI bounds, and `DEFAULT_NORM` values.
+3. `src/billow/screen.py` loads `screen.png`, validates the clear knob slots (`KNOB_SLOTS`), and produces the RLE-compressed 128×64 image via `encode_rle(draw())`.
+4. `build/zdl_build.py` (`compile_c(..., space=3)`) compiles `billow.c` with `cl6x` (`--c99 --opt_level=2 --opt_for_space=3 --disable_push_pop -mv6740 --abi=eabi --mem_model:data=far`).
+5. `build/linker.py` (`link(cfg)`) links the object file, screen RLE, parameter descriptors, and `.init` stubs into `dist/Billow.ZDL`; `build.py` then copies `src/billow/screen.png` to `dist/Billow.png`.
 
 ---
 
@@ -111,11 +111,11 @@ Zoom firmware stores raw knob values in `params[5 + idx]` as `raw = knob_int / 1
 
 ---
 
-### 3.3 DSP Architecture in `harmmonk.c`
+### 3.3 DSP Architecture in `billow.c`
 
 #### State Structure `HmState`
 All persistent state lives in `HmState` (96 bytes, 4-byte aligned):
-- `magic`, `version`: Integrity check (`0x484D4F4Bu`, `3u`).
+- `magic`, `version`: Integrity check (`0x424C4F57u`, `3u`).
 - `phase`: 32-bit unsigned phase accumulator (`0 .. 2^32 - 1` = one cycle).
 - `lp1L`, `lp2L`, `hp1L`, `hp2L`, `lp1R`, `lp2R`, `hp1R`, `hp2R`: Cascaded 1-pole states for the 2nd-order Linkwitz-Riley (`LR2`) crossover in `Harm` mode.
 - `ap1L`, `ap2L`, `ap1R`, `ap2R`: States for the 2-stage 1st-order all-pass Vibe network in `Harm` mode.
@@ -175,8 +175,10 @@ All three waveforms are blended branch-free inside the inner loop using the prec
 
 ### 3.4 UI Bitmap (`screen.py` & `screen.png`)
 
-`src/harmmonk/screen.py` generates a 128×64 monochrome bitmap (`screen.png`, Zoom RLE size: **524 bytes**) featuring a framed `HARM / MONK` badge on the left and two 180° phase-opposed waves on the right.
-Because the firmware draws the three knob graphics on top of the effect icon, `KNOB_SLOTS = [(1, 0), (126, 0), (127, 0)]` are placed on light (unset) pixels verified by `check_slots`, and `build.py` assigns an invisible 1×1 knob bitmap (`knob_bitmap=(1, 1, 11, bytes(11))`).
+`src/billow/screen.py` generates a 128×64 monochrome bitmap (`screen.png`, Zoom RLE size: **568 bytes**) in a boutique stompbox layout:
+- **Header artwork**: Two 8-bit ocean wave crests dissolving upward into sea foam and spray, merged with the `B I L L O W` lettering riding inside the wave swell.
+- **3 live rotary knob placeholders**: `SPD` (`parameterId: 2` = `Speed` at `(18, 41)`), `DPT` (`parameterId: 3` = `Depth` at `(54, 41)`), and `WAV` (`parameterId: 6` = `Wave` at `(90, 41)`), drawn as circles with indicator lines and labeled above each knob.
+- **Live value rendering**: `build.py` sets `knob_bitmap=None`, so the Zoom firmware draws its built-in `20×15×11` rotary knob widget (`[20, 15, 11, 0, 2, 0]`) directly at these coordinates, reflecting the live parameter settings.
 
 ---
 
@@ -187,13 +189,13 @@ From the repository root, header generation, screen bitmap checks, and host C99 
 
 ```bash
 # 1. Regenerate C parameter header from manifest.json
-python3 -B src/harmmonk/build.py --headers
+python3 -B src/billow/build.py --headers
 
 # 2. Check screen bitmap and knob slots (prints RLE size)
-python3 -B src/harmmonk/screen.py
+python3 -B src/billow/screen.py
 
 # 3. Host C99 syntax & warning check
-clang -std=c99 -O2 -Wall -Wextra -Werror -c src/harmmonk/harmmonk.c -o /tmp/harmmonk_host.o
+clang -std=c99 -O2 -Wall -Wextra -Werror -c src/billow/billow.c -o /tmp/billow_host.o
 ```
 
 Host DSP simulation (`clang -std=c99 -O2 -Wall -Wextra -Werror`) verified:
@@ -204,22 +206,30 @@ Host DSP simulation (`clang -std=c99 -O2 -Wall -Wextra -Werror`) verified:
 - **Ziddle emulation**: `ziddle effect check` PASS; `ziddle effect render` runs cleanly at `Sync = 0` without `--allow-substituted-memory`.
 
 ### 4.2 Final `.ZDL` Build With TI C6000 CGT (`cl6x`)
-Building `dist/HarmMonk.ZDL` and `dist/HarmMonk.png` requires the **TI C6000 Code Generation Tools** compiler (`cl6x`, `8.5.0.LTS`):
+Building `dist/Billow.ZDL` and `dist/Billow.png` requires the **TI C6000 Code Generation Tools** compiler (`cl6x`, `8.5.0.LTS`):
 
 ```bash
 # Set TI_CGT_ROOT (e.g. macOS /Applications/ti/... or Windows C:/ti/...)
 export TI_CGT_ROOT=/Applications/ti/ti-cgt-c6000_8.5.0.LTS
 
-# Full build -> dist/HarmMonk.ZDL (8787 B, v1.05) + dist/HarmMonk.png (489 B)
-python3 -B src/harmmonk/build.py
+# Full build -> dist/Billow.ZDL (8723 B, v1.09) + dist/Billow.png
+python3 -B src/billow/build.py
 ```
 
-Current build output (`v1.05`):
-- `.text`: `4480 B` (`0x1180`), `.const`: `1568 B` (`0x620`), `.fardata`: `0 B` (`6048 B` total alloc, well under the 30,104 B limit).
-- `dist/HarmMonk.ZDL`: `8787 B`, `dist/HarmMonk.png`: `489 B`.
-- `ziddle effect check dist/HarmMonk.ZDL`: `validation: PASS`.
+Current build output (`v1.09`):
+- `.text`: `4480 B` (`0x1180`), `.const`: `1600 B` (`0x640`), `.fardata`: `0 B` (`6080 B` total alloc, well under the 30,104 B limit).
+- `dist/Billow.ZDL`: `8723 B` (ELF `8647 B`).
+- `ziddle effect check dist/Billow.ZDL`: `validation: PASS`.
 
-Optional flags in `src/harmmonk/build.py`:
+Optional flags in `src/billow/build.py`:
 - `--nop`: UI smoke build with DSP replaced by NOP (`audio_nop=True`).
 - `--out <path>`: Write the `.ZDL` to a custom output path.
 - `--gid <num>`: Override the effect category ID for testing (e.g., `7` for `SFX`).
+
+---
+
+## 5. Planned Version 2 (Roadmap)
+
+Inspired by the **Walrus Audio Monumental Harmonic Stereo Tremolo**, the following V2 additions are planned:
+- **Additional waveforms (`Wave = 0..4`)**: `Ramp` (rising saw with anti-click slew) and `Bump` (smooth, punchy dome).
+- **Stereo Panning (`Pan`, Page 3 / Knob 3, `0..100`, default `0`)**: Continuous L/R LFO phase offset up to 180° — from dual-mono (`0`) to wide stereo auto-panning (`Amp`) or 3D stereo harmonic swirl (`Harm`).

@@ -16,10 +16,10 @@
  */
 
 #include <stdint.h>
-#include "harmmonk_params.h"
+#include "billow_params.h"
 
 #ifndef HM_AUDIO_FUNC
-#define HM_AUDIO_FUNC Fx_MOD_HarmMonk
+#define HM_AUDIO_FUNC Fx_MOD_Billow
 #endif
 
 #ifdef __TI_COMPILER_VERSION__
@@ -36,7 +36,7 @@ HM_EXPAND_PRAGMA(CODE_SECTION(GetString_HmSync, ".text"))
 #define HM_INLINE static inline
 #endif
 
-#define HM_MAGIC   0x484D4F4Bu  /* 'HMOK' */
+#define HM_MAGIC   0x424C4F57u  /* 'BLOW' */
 #define HM_VERSION 3u
 #define HM_BLOCK   8
 
@@ -177,9 +177,9 @@ HM_INLINE void hm_init_state(HmState *st)
     st->ampToneL = 0.0f;
     st->ampToneR = 0.0f;
     st->sqSlew   = 1.0f;
-    st->depth    = HARMMONK_DEPTH_DEFAULT_NORM;
-    st->mix      = HARMMONK_MIX_DEFAULT_NORM;
-    st->level    = HARMMONK_LEVEL_DEFAULT_NORM;
+    st->depth    = BILLOW_DEPTH_DEFAULT_NORM;
+    st->mix      = BILLOW_MIX_DEFAULT_NORM;
+    st->level    = BILLOW_LEVEL_DEFAULT_NORM;
     st->gXover   = 0.052f;
     st->gAmpTone = 1.0f;
     st->ampBright = 0.0f;
@@ -213,25 +213,25 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
     }
 
     /* Read parameters (NaN-safe; params[5 + idx] holds raw = knob_int / 100.0f) */
-    float speedKnob   = hm_param_f(params[HARMMONK_SPEED_SLOT], HARMMONK_SPEED_DEFAULT_NORM, 0.0f, 1.0f);
-    float depthKnob   = hm_param_f(params[HARMMONK_DEPTH_SLOT], HARMMONK_DEPTH_DEFAULT_NORM, 0.0f, 1.0f);
+    float speedKnob   = hm_param_f(params[BILLOW_SPEED_SLOT], BILLOW_SPEED_DEFAULT_NORM, 0.0f, 1.0f);
+    float depthKnob   = hm_param_f(params[BILLOW_DEPTH_SLOT], BILLOW_DEPTH_DEFAULT_NORM, 0.0f, 1.0f);
     float targetDepth = depthKnob;
-    float targetMix   = hm_param_f(params[HARMMONK_MIX_SLOT], HARMMONK_MIX_DEFAULT_NORM, 0.0f, 1.0f);
-    float rawMode     = params[HARMMONK_MODE_SLOT];
+    float targetMix   = hm_param_f(params[BILLOW_MIX_SLOT], BILLOW_MIX_DEFAULT_NORM, 0.0f, 1.0f);
+    float rawMode     = params[BILLOW_MODE_SLOT];
     int   mode        = (!(rawMode >= 0.0f && rawMode <= 100.0f))
-                        ? HARMMONK_MODE_UI_DEFAULT
+                        ? BILLOW_MODE_UI_DEFAULT
                         : ((rawMode > 0.005f) ? 1 : 0);
-    float rawWave     = params[HARMMONK_WAVE_SLOT];
+    float rawWave     = params[BILLOW_WAVE_SLOT];
     int   wave        = (!(rawWave >= 0.0f && rawWave <= 100.0f))
-                        ? HARMMONK_WAVE_UI_DEFAULT
+                        ? BILLOW_WAVE_UI_DEFAULT
                         : (int)(rawWave * 100.0f + 0.5f);
-    float rawSync     = params[HARMMONK_SYNC_SLOT];
+    float rawSync     = params[BILLOW_SYNC_SLOT];
     int   syncIdx     = (!(rawSync >= 0.0f && rawSync <= 100.0f))
-                        ? HARMMONK_SYNC_UI_DEFAULT
+                        ? BILLOW_SYNC_UI_DEFAULT
                         : (int)(rawSync * 100.0f + 0.5f);
-    float rawLevel    = hm_param_f(params[HARMMONK_LEVEL_SLOT], HARMMONK_LEVEL_DEFAULT_NORM, 0.0f, 1.5f);
+    float rawLevel    = hm_param_f(params[BILLOW_LEVEL_SLOT], BILLOW_LEVEL_DEFAULT_NORM, 0.0f, 1.5f);
     float targetLevel = (rawLevel > 1.0f) ? (1.0f + 2.0f * (rawLevel - 1.0f)) : rawLevel;
-    float toneKnob    = hm_param_f(params[HARMMONK_TONE_SLOT], HARMMONK_TONE_DEFAULT_NORM, 0.0f, 1.0f);
+    float toneKnob    = hm_param_f(params[BILLOW_TONE_SLOT], BILLOW_TONE_DEFAULT_NORM, 0.0f, 1.0f);
 
     if (wave < 0) wave = 0; else if (wave > 2) wave = 2;
     if (syncIdx < 0) syncIdx = 0; else if (syncIdx > 9) syncIdx = 9;
