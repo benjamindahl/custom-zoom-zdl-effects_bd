@@ -1,6 +1,6 @@
 # Billow — Technische Dokumentation (Herangehensweise & Umsetzung)
 
-**Billow** (`v2.00`) ist ein benutzerdefinierter Stereo-**Harmonic- & Amplitude-Tremolo**-Effekt im Zoom-`.ZDL`-Format für das **Zoom MS-70CDR** (sowie kompatible Pedale wie MS-50G, MS-60B und G1on/G1Xon/B1on/B1Xon). Klangliche Vorbilder sind das **Jam Pedals Harmonious Monk** und das **Walrus Audio Monumental Harmonic Stereo Tremolo**, erweitert um ein **Tempo-Sync-System** mit 9 Notenteilungen, 5 Wellenformen (`Sine`, `Tri`, `Sq`, `Ramp`, `Bump`), stufenlosem Stereo-`Pan`-Phasenversatz bis 180° und automatischer Übernahme des Pedal-Tempos.
+**Billow** (`v2.01`) ist ein benutzerdefinierter Stereo-**Harmonic- & Amplitude-Tremolo**-Effekt im Zoom-`.ZDL`-Format für das **Zoom MS-70CDR** (sowie kompatible Pedale wie MS-50G, MS-60B und G1on/G1Xon/B1on/B1Xon). Klangliche Vorbilder sind das **Jam Pedals Harmonious Monk** und das **Walrus Audio Monumental Harmonic Stereo Tremolo**, erweitert um ein **Tempo-Sync-System** mit 9 Notenteilungen, 5 Wellenformen (`Sine`, `Tri`, `Sq`, `Ramp`, `Bump`), stufenlosem Stereo-`Pan`-Phasenversatz bis 180° und automatischer Übernahme des Pedal-Tempos.
 
 ---
 
@@ -36,7 +36,7 @@ Zoom-`.ZDL`-Dateien sind dynamisch gelinkte ELF-Shared-Libraries für den **Texa
 - **Arena-Layout & Sicherheitsprüfungen**:
   `volatile unsigned int *desc = (volatile unsigned int *)(uintptr_t)ctx[3];` liefert `base = desc[0]` und `end = desc[1]`.
   `HmState` wird am Ende der Arena platziert (`(HmState *)(end - sizeof(HmState))`), nach Prüfung auf Bypass (`params[0] < 0.5f`), Nullpointer, 4-Byte-Ausrichtung (`& 3u == 0`) und ausreichende Größe (`end > base + sizeof(HmState)`).
-- **Initialisierung per Magic & Version**: Beim ersten Aufruf (oder nach einem Effektwechsel) stimmen `st->magic != HM_MAGIC` (`0x424C4F57u` = `'BLOW'`) oder `st->version != HM_VERSION` (`4u`) nicht überein, und `hm_init_state(st)` initialisiert alle Felder sauber.
+- **Initialisierung per Magic & Version**: Beim ersten Aufruf (oder nach einem Effektwechsel) stimmen `st->magic != HM_MAGIC` (`0x424C4F57u` = `'BLOW'`) oder `st->version != HM_VERSION` (`5u`) nicht überein, und `hm_init_state(st)` initialisiert alle Felder sauber.
 
 ### 2.3 Verbotene Operationen & Echtzeit-Regeln (`SPLOOP`)
 - **Kein `libm`, kein `double`**: Alle Berechnungen erfolgen ausschließlich in `float` (`32-bit`) bzw. `int32_t`/`uint32_t`, da `libm`-Funktionen (`sinf`, `expf`, `tanf`) im ZDL-Runtime-Linker nicht zur Verfügung stehen und `double` auf dem C674x unnötig Zyklen kostet.
@@ -66,7 +66,7 @@ Zoom-`.ZDL`-Dateien sind dynamisch gelinkte ELF-Shared-Libraries für den **Texa
 │   ├── init_call_loop.asm          # Kompakte Schleife für Knob-Handler in _init
 │   └── own_handlers.asm            # Gemeinsamer Edit-Handler-Body für Knobs
 ├── dist/
-│   ├── Billow.ZDL                # Gelinktes Effekt-Binary (9543 B, v2.00)
+│   ├── Billow.ZDL                # Gelinktes Effekt-Binary (9639 B, v2.01)
 │   └── Billow.png                # 128x96-RGBA-Vorschaumaske für Zoom Effect Manager
 ├── docs/
 │   ├── BILLOW-DOKUMENTATION.md   # Diese Dokumentation
@@ -178,9 +178,9 @@ Alle fünf Wellenformen werden in der Innenschleife verzweigungsfrei über `wSin
   ```
   Anschließend durchläuft `harmL`/`harmR` ein **2-stufiges Unity-Gain-Allpass-Vibe-Netzwerk** ($H(z) = (-a + z^{-1})/(1 - a z^{-1})$ mit $a = 1 - (0{,}035 + 0{,}170 \cdot \text{uBase})$, Sweep `~250..1600 Hz`), das mit `vibeMix = 0.45f * vibeAmt` zugemischt wird (`harm += vibeMix * (y2 - harm)`). Bei moderatem `Depth` bleibt der Klang warm-klassisch, während hohe `Depth`-Werte einen deutlichen Phaser-/Uni-Vibe-Sweep ohne Übersteuerung liefern.
 - **`Amp`-Modus (EA / Diamond Optical)**:
-  Auf `Sine` formt `uSine = uBase * (0.55f + 0.45f * uBase)` eine asymmetrische optische Kurve mit sanfter Lautheitskompensation (`gAmp = ((1.0f - depth) + depth * uAmp) * (1.0f + 0.20f * depth)`). Der `Tone`-Regler arbeitet unter 50 als warmer LPF (`0.30 + 1.40 * toneKnob`), bei 50 transparent und über 50 als sanfter Presence-Shelf (`0.70 * (toneKnob - 0.5)`).
-- **Dry/Wet & Ausgangspegel**:
-  `Harm` und `Amp` werden verzweigungsfrei über `isHarm` / `isAmp` ausgewählt und mit `(in + mix * (wet - in)) * level` ausgegeben.
+  Auf `Sine` formt `uSine = uBase * (0.55f + 0.45f * uBase)` eine asymmetrische optische Kurve mit sanfter Lautheitskompensation (`gAmp = ((1.0f - depth) + depth * uAmp) * (1.0f + 0.20f * depth)`).
+- **Wet-only `Tone`, phasenangepasstes `Mix` & Ausgangspegel**:
+  `Harm` und `Amp` werden verzweigungsfrei über `isHarm` / `isAmp` ausgewählt (`rawWet`) und durchlaufen **gemeinsam** das Wet-only-`Tone`-Filter: unter 50 als warmer LPF (`0.06 + 0.94 * (2 * toneKnob)^2`, ~430 Hz bis flach), bei 50 komplett transparent und über 50 als deutlicher Presence-Shelf (`1.60 * (toneKnob - 0.5)`, bis +5,1 dB). Im `Harm`-Modus dient die phasenangepasste Crossover-Summe (`dryRef = lp2 - h2`) als Dry-Referenz für `Mix` (`(dry + mix * (wet - dry)) * level`), sodass bei `Mix < 100 %` keinerlei 180°-Höhenauslöschung entsteht.
 - **Anti-Zipper-Smoothing**:
   `depth`, `mix` und `level` werden pro Sample mit `0.005f` (~4,5 ms Zeitkonstante), `gXover`, `gAmpTone` und `ampBright` pro 8-Sample-Block mit `0.05f` geglättet.
 
@@ -225,13 +225,13 @@ Für das Erzeugen von `dist/Billow.ZDL` und `dist/Billow.png` wird der **TI C600
 # TI_CGT_ROOT setzen (z. B. macOS /Applications/ti/... oder Windows C:/ti/...)
 export TI_CGT_ROOT=/Applications/ti/ti-cgt-c6000_8.5.0.LTS
 
-# Vollständiger Build -> dist/Billow.ZDL (9543 B, v2.00) + dist/Billow.png
+# Vollständiger Build -> dist/Billow.ZDL (9639 B, v2.01) + dist/Billow.png
 python3 -B src/billow/build.py
 ```
 
-Ergebnis des aktuellen Builds (`v2.00`):
-- `.text`: `5280 B`, `.const`: `1560 B`, `.fardata`: `0 B` (`6840 B` gesamt, deutlich unter dem 30.104-B-Limit).
-- `dist/Billow.ZDL`: `9543 B`.
+Ergebnis des aktuellen Builds (`v2.01`):
+- `.text`: `5376 B`, `.const`: `1560 B`, `.fardata`: `0 B` (`6936 B` gesamt, deutlich unter dem 30.104-B-Limit).
+- `dist/Billow.ZDL`: `9639 B`.
 - `ziddle effect check dist/Billow.ZDL`: `validation: PASS` (9 Parameter, 35 Relocations OK).
 
 Optionale Build-Flags in `src/billow/build.py`:
