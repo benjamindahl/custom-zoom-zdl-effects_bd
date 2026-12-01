@@ -37,7 +37,7 @@ HM_EXPAND_PRAGMA(CODE_SECTION(GetString_HmSync, ".text"))
 #endif
 
 #define HM_MAGIC   0x424C4F57u  /* 'BLOW' */
-#define HM_VERSION 4u
+#define HM_VERSION 5u
 #define HM_BLOCK   8
 
 /* 4-OS fingerprint table (from drumbox.c): 3x (addr, expected_val),
@@ -273,9 +273,10 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
     float targetGXover = w - 0.5f * w * w;
     st->gXover += 0.05f * (targetGXover - st->gXover);
 
-    /* Amp mode Tone: <50 warm LPF, 50 transparent, >50 gentle presence shelf */
-    float targetGAmp   = (toneKnob < 0.5f) ? (0.30f + 1.40f * toneKnob) : 0.22f;
-    float targetBright = (toneKnob < 0.5f) ? 0.0f : (0.70f * (toneKnob - 0.5f));
+    /* Wet-only Tone: <50 warm LPF (~430 Hz..flat), 50 transparent, >50 presence shelf (+5.1 dB) */
+    float tNorm        = 2.0f * toneKnob;
+    float targetGAmp   = (toneKnob < 0.5f) ? (0.06f + 0.94f * (tNorm * tNorm)) : 0.22f;
+    float targetBright = (toneKnob < 0.5f) ? 0.0f : (1.60f * (toneKnob - 0.5f));
     st->gAmpTone  += 0.05f * (targetGAmp   - st->gAmpTone);
     st->ampBright += 0.05f * (targetBright - st->ampBright);
 
@@ -413,19 +414,27 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
         ap2R = y1R + aR * y2R;
         harmR += vibeMix * (y2R - harmR);
 
-        /* Amp mode: EA/Diamond optical modulation with subtle loudness compensation & full-range Tone */
+        /* Phase-aligned dry reference in Harm mode prevents 180-deg LR2 high cancellation on Mix < 100 */
+        float dryRefL = lp2L - h2L;
+        float dryRefR = lp2R - h2R;
+
+        /* Amp mode: EA/Diamond optical modulation with subtle loudness compensation */
         float ampRawL = inL * gAmpL;
         float ampRawR = inR * gAmpR;
-        ampToneL += gAmpTone * (ampRawL - ampToneL);
-        ampToneR += gAmpTone * (ampRawR - ampToneR);
-        float ampOutL = ampMixLP * ampToneL + ampMixRaw * (ampRawL + ampBright * (ampRawL - ampToneL));
-        float ampOutR = ampMixLP * ampToneR + ampMixRaw * (ampRawR + ampBright * (ampRawR - ampToneR));
 
-        float wetL = isHarm * harmL + isAmp * ampOutL;
-        float wetR = isHarm * harmR + isAmp * ampOutR;
+        /* Apply Tone to the modulated wet signal in both Harm and Amp modes */
+        float rawWetL = isHarm * harmL + isAmp * ampRawL;
+        float rawWetR = isHarm * harmR + isAmp * ampRawR;
+        ampToneL += gAmpTone * (rawWetL - ampToneL);
+        ampToneR += gAmpTone * (rawWetR - ampToneR);
+        float wetL = ampMixLP * ampToneL + ampMixRaw * (rawWetL + ampBright * (rawWetL - ampToneL));
+        float wetR = ampMixLP * ampToneR + ampMixRaw * (rawWetR + ampBright * (rawWetR - ampToneR));
 
-        fxBuf[i]            = (inL + mix * (wetL - inL)) * level;
-        fxBuf[i + HM_BLOCK] = (inR + mix * (wetR - inR)) * level;
+        float dryL = isHarm * dryRefL + isAmp * inL;
+        float dryR = isHarm * dryRefR + isAmp * inR;
+
+        fxBuf[i]            = (dryL + mix * (wetL - dryL)) * level;
+        fxBuf[i + HM_BLOCK] = (dryR + mix * (wetR - dryR)) * level;
 
         phase += phaseInc;
     }

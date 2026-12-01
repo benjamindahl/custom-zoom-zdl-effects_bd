@@ -1,6 +1,6 @@
 # Billow — Technical Documentation (Approach & Implementation)
 
-**Billow** (`v2.00`) is a custom stereo **Harmonic & Amplitude Tremolo** effect in Zoom `.ZDL` format for the **Zoom MS-70CDR** (as well as compatible pedals such as the MS-50G, MS-60B, and G1on/G1Xon/B1on/B1Xon). It is inspired by the **Jam Pedals Harmonious Monk** and **Walrus Audio Monumental Harmonic Stereo Tremolo**, extended with a **Tempo Sync** system featuring 9 musical note divisions, 5 waveforms (`Sine`, `Tri`, `Sq`, `Ramp`, `Bump`), continuous stereo `Pan` phase spread up to 180°, and automatic detection of the pedal's internal tempo.
+**Billow** (`v2.01`) is a custom stereo **Harmonic & Amplitude Tremolo** effect in Zoom `.ZDL` format for the **Zoom MS-70CDR** (as well as compatible pedals such as the MS-50G, MS-60B, and G1on/G1Xon/B1on/B1Xon). It is inspired by the **Jam Pedals Harmonious Monk** and **Walrus Audio Monumental Harmonic Stereo Tremolo**, extended with a **Tempo Sync** system featuring 9 musical note divisions, 5 waveforms (`Sine`, `Tri`, `Sq`, `Ramp`, `Bump`), continuous stereo `Pan` phase spread up to 180°, and automatic detection of the pedal's internal tempo.
 
 ---
 
@@ -36,7 +36,7 @@ Zoom `.ZDL` files are dynamically linked ELF shared libraries targeting the **Te
 - **Arena layout & safety checks**:
   `volatile unsigned int *desc = (volatile unsigned int *)(uintptr_t)ctx[3];` provides `base = desc[0]` and `end = desc[1]`.
   `HmState` is placed at the end of the arena (`(HmState *)(end - sizeof(HmState))`), after validating active bypass (`params[0] >= 0.5f`), non-null pointers, 4-byte alignment (`& 3u == 0`), and sufficient arena size (`end > base + sizeof(HmState)`).
-- **Magic & version initialization**: On the first call (or after an effect swap), `st->magic != HM_MAGIC` (`0x424C4F57u` = `'BLOW'`) or `st->version != HM_VERSION` (`4u`) triggers `hm_init_state(st)` to initialize all fields cleanly.
+- **Magic & version initialization**: On the first call (or after an effect swap), `st->magic != HM_MAGIC` (`0x424C4F57u` = `'BLOW'`) or `st->version != HM_VERSION` (`5u`) triggers `hm_init_state(st)` to initialize all fields cleanly.
 
 ### 2.3 Forbidden Operations & Real-Time Rules (`SPLOOP`)
 - **No `libm`, no `double`**: All math uses `float` (`32-bit`) or `int32_t`/`uint32_t` exclusively, because `libm` functions (`sinf`, `expf`, `tanf`) are not available in the ZDL runtime linker and `double` precision wastes cycles on the C674x.
@@ -66,7 +66,7 @@ Zoom `.ZDL` files are dynamically linked ELF shared libraries targeting the **Te
 │   ├── init_call_loop.asm          # Compact loop for knob handlers in _init
 │   └── own_handlers.asm            # Shared edit-handler body for knobs
 ├── dist/
-│   ├── Billow.ZDL                # Linked effect binary (9543 B, v2.00)
+│   ├── Billow.ZDL                # Linked effect binary (9639 B, v2.01)
 │   └── Billow.png                # 128x96 RGBA preview mask for Zoom Effect Manager
 ├── docs/
 │   ├── BILLOW-DOCUMENTATION.md   # English technical documentation (this file)
@@ -178,9 +178,9 @@ All five waveforms are blended branch-free inside the inner loop using `wSine`, 
   ```
   `harmL`/`harmR` then pass through a **2-stage unity-gain 1st-order all-pass Vibe network** ($H(z) = (-a + z^{-1})/(1 - a z^{-1})$ with $a = 1 - (0.035 + 0.170 \cdot \text{uBase})$, sweeping `~250..1600 Hz`), blended via `vibeMix = 0.45f * vibeAmt` (`harm += vibeMix * (y2 - harm)`). Moderate `Depth` stays warm and classic, while high `Depth` delivers a pronounced Phaser/Uni-Vibe sweep without clipping.
 - **`Amp` mode (EA / Diamond Optical)**:
-  On `Sine`, `uSine = uBase * (0.55f + 0.45f * uBase)` shapes an asymmetric optical curve with subtle loudness compensation (`gAmp = ((1.0f - depth) + depth * uAmp) * (1.0f + 0.20f * depth)`). `Tone` acts as a warm LPF below 50 (`0.30 + 1.40 * toneKnob`), transparent at 50, and a gentle presence shelf above 50 (`0.70 * (toneKnob - 0.5)`).
-- **Dry/Wet & Output Level**:
-  `Harm` and `Amp` are selected branch-free via `isHarm` / `isAmp` and mixed as `(in + mix * (wet - in)) * level`.
+  On `Sine`, `uSine = uBase * (0.55f + 0.45f * uBase)` shapes an asymmetric optical curve with subtle loudness compensation (`gAmp = ((1.0f - depth) + depth * uAmp) * (1.0f + 0.20f * depth)`).
+- **Wet-only `Tone`, phase-aligned `Mix` & Output Level**:
+  `Harm` and `Amp` are selected branch-free via `isHarm` / `isAmp` (`rawWet`) and share the wet-only `Tone` filter: warm LPF below 50 (`0.06 + 0.94 * (2 * toneKnob)^2`, ~430 Hz to flat), transparent at 50, and a clear presence shelf above 50 (`1.60 * (toneKnob - 0.5)`, up to +5.1 dB). In `Harm` mode, the phase-aligned crossover sum (`dryRef = lp2 - h2`) serves as the dry reference for `Mix` (`(dry + mix * (wet - dry)) * level`), preventing 180° high-frequency cancellation when `Mix < 100%`.
 - **Anti-zipper smoothing**:
   `depth`, `mix`, and `level` are smoothed per sample with `0.005f` (~4.5 ms time constant), while `gXover`, `gAmpTone`, and `ampBright` are smoothed per 8-sample block with `0.05f`.
 
@@ -225,13 +225,13 @@ Building `dist/Billow.ZDL` and `dist/Billow.png` requires the **TI C6000 Code Ge
 # Set TI_CGT_ROOT (e.g. macOS /Applications/ti/... or Windows C:/ti/...)
 export TI_CGT_ROOT=/Applications/ti/ti-cgt-c6000_8.5.0.LTS
 
-# Full build -> dist/Billow.ZDL (9543 B, v2.00) + dist/Billow.png
+# Full build -> dist/Billow.ZDL (9639 B, v2.01) + dist/Billow.png
 python3 -B src/billow/build.py
 ```
 
-Current build output (`v2.00`):
-- `.text`: `5280 B`, `.const`: `1560 B`, `.fardata`: `0 B` (`6840 B` total alloc, well under the 30,104 B limit).
-- `dist/Billow.ZDL`: `9543 B`.
+Current build output (`v2.01`):
+- `.text`: `5376 B`, `.const`: `1560 B`, `.fardata`: `0 B` (`6936 B` total alloc, well under the 30,104 B limit).
+- `dist/Billow.ZDL`: `9639 B`.
 - `ziddle effect check dist/Billow.ZDL`: `validation: PASS` (9 parameters, 35 relocations OK).
 
 Optional flags in `src/billow/build.py`:

@@ -2,8 +2,8 @@
 
 Harmonic & Amplitude Stereo Tremolo for the Zoom MS-70CDR (and G1on / MS-50G / MS-60B) with Tempo Sync, Phaser/Uni-Vibe harmonic sweep, EA/Diamond optical amplitude mode, 5 waveforms (`Sine`, `Tri`, `Sq`, `Ramp`, `Bump`), and stereo `Pan` spread.
 
-- **Category / ID**: `MOD` (`gid = 6`), `fxid = 524` (`0x020C`), `dsp_cost = 25`, `v2.00`
-- **Output**: `dist/Billow.ZDL` (9543 B) & `dist/Billow.png` (128×96 RGBA cover mask with `SPEED` / `DEPTH` / `WAVE` knobs for Zoom Effect Manager)
+- **Category / ID**: `MOD` (`gid = 6`), `fxid = 524` (`0x020C`), `dsp_cost = 25`, `v2.01`
+- **Output**: `dist/Billow.ZDL` (9639 B) & `dist/Billow.png` (128×96 RGBA cover mask with `SPEED` / `DEPTH` / `WAVE` knobs for Zoom Effect Manager)
 
 ## Controls (9 Knobs across 3 Pages)
 
