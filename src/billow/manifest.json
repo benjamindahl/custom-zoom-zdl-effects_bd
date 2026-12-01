@@ -11,7 +11,7 @@
   "fxid": 524,
   "fxid_comment": "0x020C. Unused under 1023 (Floppy is 522, DrumBox is 520). Patches store it: never change after release.",
 
-  "fxid_version": "2.00",
+  "fxid_version": "2.01",
   "flags_byte": 1,
 
   "params": [
