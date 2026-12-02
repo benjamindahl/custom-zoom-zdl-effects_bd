@@ -11,11 +11,11 @@
   "fxid": 524,
   "fxid_comment": "0x020C. Unused under 1023 (Floppy is 522, DrumBox is 520). Patches store it: never change after release.",
 
-  "fxid_version": "2.01",
+  "fxid_version": "2.02",
   "flags_byte": 1,
 
   "params": [
-    {"name": "Speed", "type": "knob", "max": 100, "default": 45, "scale": "linear", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 0.45, "comment": "0 = Pedal BPM (1/4), 1..100 = Free LFO rate (0.20..14.00 Hz) when Sync is Off."},
+    {"name": "Speed", "type": "knob", "max": 100, "default": 45, "pedal_max": 100, "flags": 56, "scale": "linear", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 0.45, "comment": "0 = Pedal BPM (1/4), 1..100 = Free LFO rate (0.20..14.00 Hz) when Sync is Off. Flags 0x38 enable Tap Tempo / BPM assign."},
     {"name": "Depth", "type": "knob", "max": 100, "default": 65, "scale": "linear", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 0.65, "comment": "Modulation depth (0..100% linear)."},
     {"name": "Mix", "type": "knob", "max": 100, "default": 100, "scale": "linear", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 1.0, "comment": "Dry/wet blend (0..100%)."},
     {"name": "Mode", "type": "knob", "max": 1, "default": 0, "scale": "enum", "audio_min": 0.0, "audio_max": 1.0, "audio_default": 0.0, "getstr": "GetString_HmMode", "comment": "0 = Harm (180-deg phase-opposed LPF/HPF + vibe), 1 = Amp (EA/Diamond full-band tremolo)."},
