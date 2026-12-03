@@ -13,7 +13,7 @@ Das Vorbild *Harmonious Monk* kombiniert zwei klassische Tremolo-Topologien:
 2. **Amplitude Tremolo (`Mode = Amp`, `1`)**:
    Klassisches Vollband-Amplitudentremolo nach EA-/Diamond-Optical-Vorbild (asymmetrische Sinus-Kurve mit sanfter `+20 % * depth` Lautheitskompensation) und vollwertigem `Tone`-Regler (LPF unter 50, transparent bei 50, Presence-Shelf über 50).
 3. **Tempo Sync**:
-   Bei `Speed = 0` (`Sync = Off`) folgt der LFO direkt dem globalen Pedal-Tempo (`1/4`-Note); bei `Speed = 1..100` läuft die kubische freie Rate von `0,20 Hz` bis `14,00 Hz`. Über `Sync` kann der LFO zusätzlich auf 9 Notenwerte (`1/1` bis `1/16`, inkl. punktierter Werte und Achtel-Triolen) synchronisiert werden (Fallback: `120 BPM`).
+   Bei `Sync = Off` steuert `Speed` das Tempo: `Speed = 0` (`"Pedal"`) folgt dem globalen Pedal-Tempo als `1/4`-Note, `Speed = 1..100` liefert eine kubische freie Rate von `0,20 Hz` bis `14,00 Hz`. Sobald `Sync != Off` (`1/1` bis `1/16`) gewählt ist, übernimmt das globale Pedal-Tempo mit der jeweiligen Notenteilung – der `Speed`-Regler wird dann ignoriert (Fallback: `120 BPM`). Um den `Speed`-Regler zu nutzen, muss `Sync` auf `Off` stehen.
 
 ---
 
@@ -96,19 +96,19 @@ Die Zoom-Firmware speichert die rohen Knob-Werte in `params[5 + idx]` als `raw =
 
 | Seite | Knob | Name | Bereich (UI) | Default | Skalierung / `getstr` | Funktion |
 |---|---|---|---|---|---|---|
-| **1** | 1 | `Speed` | `0..100` | `45` | `0` = `"Pedal"`-BPM (Tap Tempo `0x38`); `1..100` kubisch (`0.20..14.00 Hz`) | Pedal-BPM (`1/4`) oder freie LFO-Rate (wenn `Sync = Off`) |
+| **1** | 1 | `Speed` | `0..100` | `45` | `0` = `"Pedal"` (Tap Tempo `0x38`); `1..100` kubisch (`0.20..14.00 Hz`) | Nur aktiv bei `Sync = Off`: `"Pedal"` (`1/4` BPM) oder freie LFO-Rate |
 | **1** | 2 | `Depth` | `0..100` | `65` | linear (`0.00..1.00`) | Modulationstiefe (`0..100%`) |
 | **1** | 3 | `Mix` | `0..100` | `100` | linear (`0.0..1.0`) | Dry/Wet-Anteil |
 | **2** | 4 | `Mode` | `0..1` | `0` | enum / `GetString_HmMode` | `0 = Harm` (Default), `1 = Amp` |
 | **2** | 5 | `Wave` | `0..4` | `0` | enum / `GetString_HmWave` | `0 = Sine`, `1 = Tri`, `2 = Sq`, `3 = Ramp`, `4 = Bump` |
-| **2** | 6 | `Sync` | `0..9` | `0` | enum / `GetString_HmSync` | `Off`, `1/1`, `1/2.`, `1/2`, `1/4.`, `1/4`, `1/8.`, `1/8`, `1/8T`, `1/16` |
+| **2** | 6 | `Sync` | `0..9` | `0` | enum / `GetString_HmSync` | `Off` (nutzt `Speed`) oder Notensymbole `1/1`..`1/16` (globales Pedal-BPM, überschreibt `Speed`) |
 | **3** | 7 | `Level` | `0..150` | `100` | stückweise linear (`0.0..2.0`) | Ausgangspegel (`100` = Unity Default in Harm & Amp, `150` = +6 dB) |
 | **3** | 8 | `Tone` | `0..100` | `50` | quadratisch / dual | LR2-Crossover (`200..900 Hz`) in `Harm`; LPF / Shelf in `Amp` |
 | **3** | 9 | `Pan` | `0..100` | `0` | linear (`0..180°` L/R-Offset) | Stereo-LFO-Phasenversatz (`0` = Dual-Mono, `100` = 180° Stereo) |
 
 **`GetString_*`-Details**:
 - **`GetString_HmMode`, `GetString_HmWave`, `GetString_HmSync`**: Nutzen die gemeinsame Inline-Hilfsfunktion `hm_name()` über 5-Byte-NUL-gepaddete Lookup-Tabellen (`hm_mode_names`, `hm_wave_names`, `hm_sync_names`) — komplett ohne Schleifen und ohne Division.
-- **Kombiniertes Speed/Sync-Konzept**: Ein separater `Tempo`-Knob wurde bewusst entfernt. Ist `Sync = Off` und `Speed = 1..100`, steuert `Speed` die freie Frequenz ohne Zugriff auf Firmware-Speicher; bei `Speed = 0` (`Sync = Off`) oder `Sync != Off` liest der DSP automatisch das globale Pedal-Tempo.
+- **Kombiniertes Speed/Sync-Konzept**: `Sync` hat immer Vorrang. Steht `Sync` auf einem Notenwert (`!= Off`), läuft der LFO im globalen Pedal-Tempo – unabhängig davon, wie `Speed` eingestellt ist. Nur wenn `Sync = Off` steht, ist `Speed` aktiv: `Speed = 0` (`"Pedal"`) entspricht dann der `1/4`-Note des Pedal-Tempos, `Speed = 1..100` der freien Rate (ohne Zugriff auf Firmware-Speicher).
 
 ---
 

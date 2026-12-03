@@ -9,8 +9,8 @@ Harmonic & Amplitude Stereo Tremolo for the Zoom MS-70CDR (and G1on / MS-50G / M
 
 | Page | Knob 1 | Knob 2 | Knob 3 |
 |------|--------|--------|--------|
-| **1 (Core)** | **Speed** (`0` = `"Pedal"` BPM + Tap Tempo, `1..100` = `0.20–14.00 Hz`, def `45`) | **Depth** (`0..100%`, def `65`) | **Mix** (`0..100%`, def `100`) |
-| **2 (Mode & Sync)** | **Mode** (`Harm` / `Amp`, def `Harm`) | **Wave** (`Sine` / `Tri` / `Sq` / `Ramp` / `Bump`, def `Sine`) | **Sync** (`Off` + 9 musical note glyphs `1/1`..`1/16`, def `Off`) |
+| **1 (Core)** | **Speed** (`0` = `"Pedal"` `1/4` BPM + Tap Tempo, `1..100` = `0.20–14.00 Hz`, only active when `Sync = Off`, def `45`) | **Depth** (`0..100%`, def `65`) | **Mix** (`0..100%`, def `100`) |
+| **2 (Mode & Sync)** | **Mode** (`Harm` / `Amp`, def `Harm`) | **Wave** (`Sine` / `Tri` / `Sq` / `Ramp` / `Bump`, def `Sine`) | **Sync** (`Off` = use `Speed`, or 9 note glyphs `1/1`..`1/16` overriding `Speed` with pedal BPM, def `Off`) |
 | **3 (Output & Stereo)** | **Level** (`0..150`, def `100` = unity, `150` = +6 dB) | **Tone** (`0..100`, def `50`) | **Pan** (`0..100`, def `0` = dual-mono, `100` = 180° stereo) |
 
 ## Documentation
