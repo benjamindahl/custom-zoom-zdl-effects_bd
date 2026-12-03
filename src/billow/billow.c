@@ -364,14 +364,14 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
         float uAmpL  = wSine * uSineL + (1.0f - wSine) * uBaseL;
         float gLowH_L  = (1.0f - depth) + depth * uBaseL;
         float gHighH_L = (1.0f - depth) + depth * (1.0f - uBaseL);
-        float gAmpL    = ((1.0f - depth) + depth * uAmpL) * (1.0f + 0.20f * depth);
+        float gAmpL    = ((1.0f - depth) + depth * uAmpL) * (1.0f + 0.75f * depth);
 
         float uBaseR = 0.5f + 0.5f * lfoR;
         float uSineR = uBaseR * (0.55f + 0.45f * uBaseR);
         float uAmpR  = wSine * uSineR + (1.0f - wSine) * uBaseR;
         float gLowH_R  = (1.0f - depth) + depth * uBaseR;
         float gHighH_R = (1.0f - depth) + depth * (1.0f - uBaseR);
-        float gAmpR    = ((1.0f - depth) + depth * uAmpR) * (1.0f + 0.20f * depth);
+        float gAmpR    = ((1.0f - depth) + depth * uAmpR) * (1.0f + 0.75f * depth);
 
         float inL = fxBuf[i];
         float inR = fxBuf[i + HM_BLOCK];
@@ -395,8 +395,9 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
         float h2R = h1R - hp2R;
         hp2R += gModR * h2R;
 
-        float harmL = lp2L * gLowH_L - h2L * gHighH_L;
-        float harmR = lp2R * gLowH_R - h2R * gHighH_R;
+        float harmMakeup = 1.0f + 0.95f * depth;
+        float harmL = (lp2L * gLowH_L - h2L * gHighH_L) * harmMakeup;
+        float harmR = (lp2R * gLowH_R - h2R * gHighH_R) * harmMakeup;
 
         /* 2-stage unity-gain 1st-order All-Pass Vibe network (~250..1600 Hz) */
         float vibeMix = 0.45f * vibeAmt;
