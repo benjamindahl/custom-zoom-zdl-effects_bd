@@ -1,6 +1,6 @@
 # Billow — Technical Documentation (Approach & Implementation)
 
-**Billow** (`v2.01`) is a custom stereo **Harmonic & Amplitude Tremolo** effect in Zoom `.ZDL` format for the **Zoom MS-70CDR** (as well as compatible pedals such as the MS-50G, MS-60B, and G1on/G1Xon/B1on/B1Xon). It is inspired by the **Jam Pedals Harmonious Monk** and **Walrus Audio Monumental Harmonic Stereo Tremolo**, extended with a **Tempo Sync** system featuring 9 musical note divisions, 5 waveforms (`Sine`, `Tri`, `Sq`, `Ramp`, `Bump`), continuous stereo `Pan` phase spread up to 180°, and automatic detection of the pedal's internal tempo.
+**Billow** (`v2.05`) is a custom stereo **Harmonic & Amplitude Tremolo** effect in Zoom `.ZDL` format for the **Zoom MS-70CDR** (as well as compatible pedals such as the MS-50G, MS-60B, and G1on/G1Xon/B1on/B1Xon). It is inspired by the **Jam Pedals Harmonious Monk** and **Walrus Audio Monumental Harmonic Stereo Tremolo**, extended with a **Tempo Sync** system featuring 9 musical note glyphs (`0x17..0x19`), Tap Tempo support on `Speed`, 5 waveforms (`Sine`, `Tri`, `Sq`, `Ramp`, `Bump`), continuous stereo `Pan` phase spread up to 180°, and unity-gain calibration at `Level = 100`.
 
 ---
 
@@ -66,7 +66,7 @@ Zoom `.ZDL` files are dynamically linked ELF shared libraries targeting the **Te
 │   ├── init_call_loop.asm          # Compact loop for knob handlers in _init
 │   └── own_handlers.asm            # Shared edit-handler body for knobs
 ├── dist/
-│   ├── Billow.ZDL                # Linked effect binary (9639 B, v2.01)
+│   ├── Billow.ZDL                # Linked effect binary (9867 B, v2.05)
 │   └── Billow.png                # 128x96 RGBA preview mask for Zoom Effect Manager
 ├── docs/
 │   ├── BILLOW-DOCUMENTATION.md   # English technical documentation (this file)
@@ -96,13 +96,13 @@ Zoom firmware stores raw knob values in `params[5 + idx]` as `raw = knob_int / 1
 
 | Page | Knob | Name | UI Range | Default | Scaling / `getstr` | Function |
 |---|---|---|---|---|---|---|
-| **1** | 1 | `Speed` | `0..100` | `45` | `0` = Pedal BPM; `1..100` cubic (`0.20..14.00 Hz`) | Pedal BPM (`1/4`) or free LFO rate (when `Sync = Off`) |
+| **1** | 1 | `Speed` | `0..100` | `45` | `0` = `"Pedal"` BPM (Tap Tempo `0x38`); `1..100` cubic (`0.20..14.00 Hz`) | Pedal BPM (`1/4`) or free LFO rate (when `Sync = Off`) |
 | **1** | 2 | `Depth` | `0..100` | `65` | linear (`0.00..1.00`) | Modulation depth (`0..100%`) |
 | **1** | 3 | `Mix` | `0..100` | `100` | linear (`0.0..1.0`) | Dry/wet blend |
 | **2** | 4 | `Mode` | `0..1` | `0` | enum / `GetString_HmMode` | `0 = Harm` (default), `1 = Amp` |
 | **2** | 5 | `Wave` | `0..4` | `0` | enum / `GetString_HmWave` | `0 = Sine`, `1 = Tri`, `2 = Sq`, `3 = Ramp`, `4 = Bump` |
 | **2** | 6 | `Sync` | `0..9` | `0` | enum / `GetString_HmSync` | `Off`, `1/1`, `1/2.`, `1/2`, `1/4.`, `1/4`, `1/8.`, `1/8`, `1/8T`, `1/16` |
-| **3** | 7 | `Level` | `0..150` | `128` | piecewise linear (`0.0..2.0`) | Output level (`100` = unity, `128` = default, `150` = +6 dB) |
+| **3** | 7 | `Level` | `0..150` | `100` | piecewise linear (`0.0..2.0`) | Output level (`100` = unity default in Harm & Amp, `150` = +6 dB) |
 | **3** | 8 | `Tone` | `0..100` | `50` | quadratic / dual | LR2 crossover (`200..900 Hz`) in `Harm`; LPF / shelf in `Amp` |
 | **3** | 9 | `Pan` | `0..100` | `0` | linear (`0..180°` L/R offset) | Stereo L/R LFO phase spread (`0` = dual-mono, `100` = 180° stereo) |
 
@@ -225,11 +225,11 @@ Building `dist/Billow.ZDL` and `dist/Billow.png` requires the **TI C6000 Code Ge
 # Set TI_CGT_ROOT (e.g. macOS /Applications/ti/... or Windows C:/ti/...)
 export TI_CGT_ROOT=/Applications/ti/ti-cgt-c6000_8.5.0.LTS
 
-# Full build -> dist/Billow.ZDL (9639 B, v2.01) + dist/Billow.png
+# Full build -> dist/Billow.ZDL (9867 B, v2.05) + dist/Billow.png
 python3 -B src/billow/build.py
 ```
 
-Current build output (`v2.01`):
+Current build output (`v2.05`):
 - `.text`: `5376 B`, `.const`: `1560 B`, `.fardata`: `0 B` (`6936 B` total alloc, well under the 30,104 B limit).
 - `dist/Billow.ZDL`: `9639 B`.
 - `ziddle effect check dist/Billow.ZDL`: `validation: PASS` (9 parameters, 35 relocations OK).

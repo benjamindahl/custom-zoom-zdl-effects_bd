@@ -1,6 +1,6 @@
 # Billow — Technische Dokumentation (Herangehensweise & Umsetzung)
 
-**Billow** (`v2.01`) ist ein benutzerdefinierter Stereo-**Harmonic- & Amplitude-Tremolo**-Effekt im Zoom-`.ZDL`-Format für das **Zoom MS-70CDR** (sowie kompatible Pedale wie MS-50G, MS-60B und G1on/G1Xon/B1on/B1Xon). Klangliche Vorbilder sind das **Jam Pedals Harmonious Monk** und das **Walrus Audio Monumental Harmonic Stereo Tremolo**, erweitert um ein **Tempo-Sync-System** mit 9 Notenteilungen, 5 Wellenformen (`Sine`, `Tri`, `Sq`, `Ramp`, `Bump`), stufenlosem Stereo-`Pan`-Phasenversatz bis 180° und automatischer Übernahme des Pedal-Tempos.
+**Billow** (`v2.05`) ist ein benutzerdefinierter Stereo-**Harmonic- & Amplitude-Tremolo**-Effekt im Zoom-`.ZDL`-Format für das **Zoom MS-70CDR** (sowie kompatible Pedale wie MS-50G, MS-60B und G1on/G1Xon/B1on/B1Xon). Klangliche Vorbilder sind das **Jam Pedals Harmonious Monk** und das **Walrus Audio Monumental Harmonic Stereo Tremolo**, erweitert um ein **Tempo-Sync-System** mit 9 Notensymbolen (`0x17..0x19`), Tap-Tempo-Unterstützung auf `Speed`, 5 Wellenformen (`Sine`, `Tri`, `Sq`, `Ramp`, `Bump`), stufenlosem Stereo-`Pan`-Phasenversatz bis 180° und Unity-Gain-Kalibrierung bei `Level = 100`.
 
 ---
 
@@ -66,7 +66,7 @@ Zoom-`.ZDL`-Dateien sind dynamisch gelinkte ELF-Shared-Libraries für den **Texa
 │   ├── init_call_loop.asm          # Kompakte Schleife für Knob-Handler in _init
 │   └── own_handlers.asm            # Gemeinsamer Edit-Handler-Body für Knobs
 ├── dist/
-│   ├── Billow.ZDL                # Gelinktes Effekt-Binary (9639 B, v2.01)
+│   ├── Billow.ZDL                # Gelinktes Effekt-Binary (9867 B, v2.05)
 │   └── Billow.png                # 128x96-RGBA-Vorschaumaske für Zoom Effect Manager
 ├── docs/
 │   ├── BILLOW-DOKUMENTATION.md   # Diese Dokumentation
@@ -96,13 +96,13 @@ Die Zoom-Firmware speichert die rohen Knob-Werte in `params[5 + idx]` als `raw =
 
 | Seite | Knob | Name | Bereich (UI) | Default | Skalierung / `getstr` | Funktion |
 |---|---|---|---|---|---|---|
-| **1** | 1 | `Speed` | `0..100` | `45` | `0` = Pedal-BPM; `1..100` kubisch (`0.20..14.00 Hz`) | Pedal-BPM (`1/4`) oder freie LFO-Rate (wenn `Sync = Off`) |
+| **1** | 1 | `Speed` | `0..100` | `45` | `0` = `"Pedal"`-BPM (Tap Tempo `0x38`); `1..100` kubisch (`0.20..14.00 Hz`) | Pedal-BPM (`1/4`) oder freie LFO-Rate (wenn `Sync = Off`) |
 | **1** | 2 | `Depth` | `0..100` | `65` | linear (`0.00..1.00`) | Modulationstiefe (`0..100%`) |
 | **1** | 3 | `Mix` | `0..100` | `100` | linear (`0.0..1.0`) | Dry/Wet-Anteil |
 | **2** | 4 | `Mode` | `0..1` | `0` | enum / `GetString_HmMode` | `0 = Harm` (Default), `1 = Amp` |
 | **2** | 5 | `Wave` | `0..4` | `0` | enum / `GetString_HmWave` | `0 = Sine`, `1 = Tri`, `2 = Sq`, `3 = Ramp`, `4 = Bump` |
 | **2** | 6 | `Sync` | `0..9` | `0` | enum / `GetString_HmSync` | `Off`, `1/1`, `1/2.`, `1/2`, `1/4.`, `1/4`, `1/8.`, `1/8`, `1/8T`, `1/16` |
-| **3** | 7 | `Level` | `0..150` | `128` | stückweise linear (`0.0..2.0`) | Ausgangspegel (`100` = Unity, `128` = Default, `150` = +6 dB) |
+| **3** | 7 | `Level` | `0..150` | `100` | stückweise linear (`0.0..2.0`) | Ausgangspegel (`100` = Unity Default in Harm & Amp, `150` = +6 dB) |
 | **3** | 8 | `Tone` | `0..100` | `50` | quadratisch / dual | LR2-Crossover (`200..900 Hz`) in `Harm`; LPF / Shelf in `Amp` |
 | **3** | 9 | `Pan` | `0..100` | `0` | linear (`0..180°` L/R-Offset) | Stereo-LFO-Phasenversatz (`0` = Dual-Mono, `100` = 180° Stereo) |
 
@@ -225,11 +225,11 @@ Für das Erzeugen von `dist/Billow.ZDL` und `dist/Billow.png` wird der **TI C600
 # TI_CGT_ROOT setzen (z. B. macOS /Applications/ti/... oder Windows C:/ti/...)
 export TI_CGT_ROOT=/Applications/ti/ti-cgt-c6000_8.5.0.LTS
 
-# Vollständiger Build -> dist/Billow.ZDL (9639 B, v2.01) + dist/Billow.png
+# Vollständiger Build -> dist/Billow.ZDL (9867 B, v2.05) + dist/Billow.png
 python3 -B src/billow/build.py
 ```
 
-Ergebnis des aktuellen Builds (`v2.01`):
+Ergebnis des aktuellen Builds (`v2.05`):
 - `.text`: `5376 B`, `.const`: `1560 B`, `.fardata`: `0 B` (`6936 B` gesamt, deutlich unter dem 30.104-B-Limit).
 - `dist/Billow.ZDL`: `9639 B`.
 - `ziddle effect check dist/Billow.ZDL`: `validation: PASS` (9 Parameter, 35 Relocations OK).
