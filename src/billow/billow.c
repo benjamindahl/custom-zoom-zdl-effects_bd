@@ -364,14 +364,14 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
         float uAmpL  = wSine * uSineL + (1.0f - wSine) * uBaseL;
         float gLowH_L  = (1.0f - depth) + depth * uBaseL;
         float gHighH_L = (1.0f - depth) + depth * (1.0f - uBaseL);
-        float gAmpL    = ((1.0f - depth) + depth * uAmpL) * (1.0f + 0.20f * depth);
+        float gAmpL    = ((1.0f - depth) + depth * uAmpL) * (1.0f + 0.75f * depth);
 
         float uBaseR = 0.5f + 0.5f * lfoR;
         float uSineR = uBaseR * (0.55f + 0.45f * uBaseR);
         float uAmpR  = wSine * uSineR + (1.0f - wSine) * uBaseR;
         float gLowH_R  = (1.0f - depth) + depth * uBaseR;
         float gHighH_R = (1.0f - depth) + depth * (1.0f - uBaseR);
-        float gAmpR    = ((1.0f - depth) + depth * uAmpR) * (1.0f + 0.20f * depth);
+        float gAmpR    = ((1.0f - depth) + depth * uAmpR) * (1.0f + 0.75f * depth);
 
         float inL = fxBuf[i];
         float inR = fxBuf[i + HM_BLOCK];
@@ -395,8 +395,9 @@ void HM_AUDIO_FUNC(unsigned int *ctx)
         float h2R = h1R - hp2R;
         hp2R += gModR * h2R;
 
-        float harmL = lp2L * gLowH_L - h2L * gHighH_L;
-        float harmR = lp2R * gLowH_R - h2R * gHighH_R;
+        float harmMakeup = 1.0f + 0.95f * depth;
+        float harmL = (lp2L * gLowH_L - h2L * gHighH_L) * harmMakeup;
+        float harmR = (lp2R * gLowH_R - h2R * gHighH_R) * harmMakeup;
 
         /* 2-stage unity-gain 1st-order All-Pass Vibe network (~250..1600 Hz) */
         float vibeMix = 0.45f * vibeAmt;
@@ -506,6 +507,37 @@ HM_INLINE int hm_name(const uint8_t *tab, unsigned int last, unsigned int v, cha
     s[4] = (char)c4;
     s[5] = 0;
     return (int)((c0 != 0u) + (c1 != 0u) + (c2 != 0u) + (c3 != 0u) + (c4 != 0u));
+}
+
+int GetString_HmSpeed(unsigned int v, char *s)
+{
+    if (v == 0u) {
+        s[0] = 'P';
+        s[1] = 'e';
+        s[2] = 'd';
+        s[3] = 'a';
+        s[4] = 'l';
+        s[5] = 0;
+        return 5;
+    }
+    if (v >= 100u) {
+        s[0] = '1';
+        s[1] = '0';
+        s[2] = '0';
+        s[3] = 0;
+        return 3;
+    }
+    unsigned int tens = (v * 205u) >> 11;
+    unsigned int ones = v - tens * 10u;
+    if (tens > 0u) {
+        s[0] = (char)('0' + tens);
+        s[1] = (char)('0' + ones);
+        s[2] = 0;
+        return 2;
+    }
+    s[0] = (char)('0' + ones);
+    s[1] = 0;
+    return 1;
 }
 
 int GetString_HmMode(unsigned int v, char *s)
