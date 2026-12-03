@@ -509,6 +509,37 @@ HM_INLINE int hm_name(const uint8_t *tab, unsigned int last, unsigned int v, cha
     return (int)((c0 != 0u) + (c1 != 0u) + (c2 != 0u) + (c3 != 0u) + (c4 != 0u));
 }
 
+int GetString_HmSpeed(unsigned int v, char *s)
+{
+    if (v == 0u) {
+        s[0] = 'P';
+        s[1] = 'e';
+        s[2] = 'd';
+        s[3] = 'a';
+        s[4] = 'l';
+        s[5] = 0;
+        return 5;
+    }
+    if (v >= 100u) {
+        s[0] = '1';
+        s[1] = '0';
+        s[2] = '0';
+        s[3] = 0;
+        return 3;
+    }
+    unsigned int tens = (v * 205u) >> 11;
+    unsigned int ones = v - tens * 10u;
+    if (tens > 0u) {
+        s[0] = (char)('0' + tens);
+        s[1] = (char)('0' + ones);
+        s[2] = 0;
+        return 2;
+    }
+    s[0] = (char)('0' + ones);
+    s[1] = 0;
+    return 1;
+}
+
 int GetString_HmMode(unsigned int v, char *s)
 {
     return hm_name(hm_mode_names, 1u, v, s);
